@@ -28,7 +28,8 @@ class FactoryNavigationSmokeTest {
     @get:Rule val composeRule = createEmptyComposeRule()
 
     @Test
-    fun offlineStaffCanOpenDashboardAndPrimaryAndSecondaryModules() = runBlocking {
+    fun offlineStaffCanOpenDashboardAndPrimaryAndSecondaryModules() {
+        runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val id = UUID.randomUUID().toString()
         val email = "nav-$id@example.test"
@@ -78,6 +79,7 @@ class FactoryNavigationSmokeTest {
         } finally {
             scenario?.close()
             auth.signOut()
+        }
         }
     }
 }
