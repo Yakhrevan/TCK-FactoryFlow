@@ -50,6 +50,10 @@ import com.tck.factoryflow.ui.components.DashboardMetricCard
 import com.tck.factoryflow.ui.components.PackCalculationCard
 import com.tck.factoryflow.ui.components.StartupErrorScreen
 import com.tck.factoryflow.ui.components.StartupLoginScreen
+import com.tck.factoryflow.ui.components.FactoryFlowTheme
+import com.tck.factoryflow.ui.components.FactoryStatusBanner
+import com.tck.factoryflow.ui.components.FactoryMetricTile
+import com.tck.factoryflow.ui.components.FactoryActionRow
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.launch
 import java.io.File
@@ -94,7 +98,7 @@ class MainActivity:ComponentActivity(){
   val daoResult = runCatching { db.factoryDao() }
   if (daoResult.isFailure) {
    val err = daoResult.exceptionOrNull()?.message ?: "Database initialization error"
-   setContent { StartupErrorScreen(error = err, onRetry = { recreate() }) }
+   setContent { FactoryFlowTheme { StartupErrorScreen(error = err, onRetry = { recreate() }) } }
    return
   }
   val dao = daoResult.getOrThrow()
@@ -137,7 +141,7 @@ class MainActivity:ComponentActivity(){
    SyncScheduler.schedule(this)
    SyncScheduler.runNow(this)
   }
-  setContent { FactoryApp(dao) }
+  setContent { FactoryFlowTheme { FactoryApp(dao) } }
  }
 }
 
@@ -163,6 +167,37 @@ class MainActivity:ComponentActivity(){
 }
 
 private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECTRICITY,REPORTS,CUSTOMERS,MACHINES,QUALITY,PLANNING,ORDERS,MOVEMENTS,AUDIT,STAFF,SYNC}
+
+/** Main navigation follows the shared Figma design; all other modules live under More. */
+@Composable private fun FactoryBottomBar(
+ tab:PageTab,
+ onSelect:(PageTab)->Unit,
+ onMore:()->Unit
+){
+ val primaryTabs=listOf(PageTab.HOME,PageTab.PRODUCTION,PageTab.STOCK,PageTab.DISPATCH)
+ NavigationBar(containerColor=Color.White,tonalElevation=2.dp){
+  primaryTabs.forEach{destination->
+   val label=when(destination){PageTab.HOME->"Home";PageTab.PRODUCTION->"Production";PageTab.STOCK->"Stock";else->"Dispatch"}
+   val icon=when(destination){PageTab.HOME->Icons.Default.Home;PageTab.PRODUCTION->Icons.Default.PrecisionManufacturing;PageTab.STOCK->Icons.Default.Inventory2;else->Icons.Default.LocalShipping}
+   NavigationBarItem(
+    selected=tab==destination,
+    onClick={onSelect(destination)},
+    icon={Icon(icon,contentDescription=null)},
+    label={Text(label,fontSize=11.sp,maxLines=1)},
+    alwaysShowLabel=true,
+    colors=NavigationBarItemDefaults.colors(selectedIconColor=Blue,selectedTextColor=Blue,indicatorColor=Color(0xFFE6F0FA),unselectedIconColor=Muted,unselectedTextColor=Muted)
+   )
+  }
+  NavigationBarItem(
+   selected=tab !in primaryTabs,
+   onClick=onMore,
+   icon={Icon(Icons.Default.GridView,contentDescription=null)},
+   label={Text("More",fontSize=11.sp)},
+   alwaysShowLabel=true,
+   colors=NavigationBarItemDefaults.colors(selectedIconColor=Blue,selectedTextColor=Blue,indicatorColor=Color(0xFFE6F0FA),unselectedIconColor=Muted,unselectedTextColor=Muted)
+  )
+ }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun FactoryApp(dao:FactoryDao){
   var tab by remember{mutableStateOf(PageTab.HOME)}; var showTools by remember{mutableStateOf(false)}; var dialog by remember{mutableStateOf("")}; var session by remember{mutableStateOf<FactorySession?>(null)}; var isCheckingSession by remember{mutableStateOf(true)}; var editingProduct by remember{mutableStateOf<ProductEntity?>(null)}; var deletingProduct by remember{mutableStateOf<ProductEntity?>(null)}; var deletingMachine by remember{mutableStateOf<MachineEntity?>(null)}; var deletingLine by remember{mutableStateOf<ProductionLineEntity?>(null)}; var editingStaff by remember{mutableStateOf<StaffMemberEntity?>(null)}; var productSubTab by remember{mutableIntStateOf(0)}; var editingCustomer by remember{mutableStateOf<CustomerEntity?>(null)}; var selectedMachineId by remember{mutableStateOf<Long?>(null)}; var selectedMachineEventId by remember{mutableStateOf<Long?>(null)}; var selectedOrderId by remember{mutableStateOf<Long?>(null)}; var reversalBatchId by remember{mutableStateOf<Long?>(null)}; var reversalPackingId by remember{mutableStateOf<Long?>(null)}; var message by remember{mutableStateOf<String?>(null)}; var reportFrom by remember{mutableStateOf(today().substring(0,7)+"-01")}; var reportTo by remember{mutableStateOf(today())}; var productSearch by remember{mutableStateOf("")}; var movementSearch by remember{mutableStateOf("")}; var stockSearch by remember{mutableStateOf("")}; var productionSearch by remember{mutableStateOf("")}; var customerSearch by remember{mutableStateOf("")}; var dispatchSearch by remember{mutableStateOf("")}; var editingLine by remember{mutableStateOf<ProductionLineEntity?>(null)}; var editingMachine by remember{mutableStateOf<MachineEntity?>(null)}; var assigningMachine by remember{mutableStateOf<MachineEntity?>(null)}; var machineSubTab by remember{mutableIntStateOf(0)}; var selectedLineFilterId by remember{mutableStateOf<Long?>(null)}; var machineSearch by remember{mutableStateOf("")}; val scope=rememberCoroutineScope(); var cloudStockSnapshot by remember{mutableStateOf<CloudStockSnapshot?>(null)}; var cloudStockError by remember{mutableStateOf<String?>(null)}; var cloudStockLoading by remember{mutableStateOf(false)}
@@ -301,22 +336,15 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
    }
   )
  } else {
- Scaffold(topBar={TopAppBar(title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Surface(shape=RoundedCornerShape(10.dp),color=Color.White,border=androidx.compose.foundation.BorderStroke(1.dp,Border),modifier=Modifier.size(42.dp)){Box(contentAlignment=Alignment.Center,modifier=Modifier.padding(2.dp)){androidx.compose.foundation.Image(painter=androidx.compose.ui.res.painterResource(R.drawable.tck_brand),contentDescription="TCK Logo",modifier=Modifier.fillMaxSize())}};Column{Text("TCK Bottle Manufacturing",fontWeight=FontWeight.ExtraBold,color=Navy,fontSize=16.sp,maxLines=1);Text("MANUFACTURING OPERATIONS",fontSize=9.sp,color=Muted,letterSpacing=1.2.sp)} }},actions={
- Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-  Surface(
-   onClick={dialog="role_switcher"},
-   shape=RoundedCornerShape(20.dp),
-   color=when(session?.role?.lowercase()){"admin","owner"->Color(0xFFF3E8FF);"manager"->Color(0xFFE0F2FE);"production_staff","operator"->Color(0xFFDCFCE7);else->Color(0xFFEFF6FF)},
-   border=androidx.compose.foundation.BorderStroke(1.dp,when(session?.role?.lowercase()){"admin","owner"->Color(0xFFC084FC);"manager"->Cyan;"production_staff","operator"->Color(0xFF86EFAC);else->Color(0xFFBFDBFE)})
-  ){
-   Row(Modifier.padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-    Box(Modifier.size(7.dp).background(if(FirebaseApp.getApps(context).isNotEmpty())Color(0xFF16804A) else Color(0xFFEAB308),RoundedCornerShape(4.dp)))
-    Text(session?.role?.uppercase()?:"ADMIN",fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=when(session?.role?.lowercase()){"admin","owner"->Color(0xFF6B21A8);"manager"->Color(0xFF0369A1);"production_staff","operator"->Color(0xFF15803D);else->Blue})
-   }
-  }
+ Scaffold(topBar={TopAppBar(title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+  Text("TCK",fontSize=17.sp,fontWeight=FontWeight.ExtraBold,color=Blue)
+  Text("FACTORYFLOW",fontSize=11.sp,fontWeight=FontWeight.Bold,color=Navy)
+ }},actions={
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+  Text(if(session?.isCloud==true)"CLOUD" else "LOCAL",fontSize=9.sp,color=Muted)
   IconButton(
    onClick={showTools=true},
-   modifier=Modifier.size(38.dp).background(Color(0xFFEAF5FC),RoundedCornerShape(10.dp))
+   modifier=Modifier.size(48.dp).background(Color(0xFFEAF5FC),RoundedCornerShape(10.dp))
   ){
    Icon(Icons.Default.Menu,contentDescription="Full Slide Menu",tint=Navy,modifier=Modifier.size(20.dp))
   }
@@ -326,12 +354,12 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
     session=null
     message="Signed out"
    },
-   modifier=Modifier.size(38.dp).background(Color(0xFFFEE2E2),RoundedCornerShape(10.dp))
+   modifier=Modifier.size(48.dp).background(Color(0xFFFEE2E2),RoundedCornerShape(10.dp))
   ){
    Icon(Icons.Default.Logout,contentDescription="Sign Out",tint=Color(0xFFDC2626),modifier=Modifier.size(18.dp))
   }
  }
-},colors=TopAppBarDefaults.topAppBarColors(containerColor=Color.White))},bottomBar={NavigationBar(containerColor=Color.White,tonalElevation=8.dp){listOf(PageTab.HOME,PageTab.PRODUCTION,PageTab.MACHINES,PageTab.DISPATCH,PageTab.STAFF).forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(when(t){PageTab.HOME->Icons.Default.Home;PageTab.PRODUCTION->Icons.Default.Build;PageTab.MACHINES->Icons.Default.PrecisionManufacturing;PageTab.DISPATCH->Icons.Default.LocalShipping;else->Icons.Default.People},null)},label={Text(when(t){PageTab.HOME->"Home";PageTab.PRODUCTION->"Production";PageTab.MACHINES->"Machinery";PageTab.DISPATCH->"Dispatch";else->"Staff"},fontSize=10.sp,fontWeight=if(tab==t)FontWeight.Bold else FontWeight.Normal,maxLines=1)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Navy,selectedTextColor=Navy,indicatorColor=Color(0xFFDCEEFF),unselectedIconColor=Muted,unselectedTextColor=Muted))}}},containerColor=Page){padding->
+},colors=TopAppBarDefaults.topAppBarColors(containerColor=Color.White))},bottomBar={FactoryBottomBar(tab,onSelect={tab=it},onMore={showTools=true})},containerColor=Page){padding->
  Box(Modifier.fillMaxSize().padding(padding)){
  when(tab){
  PageTab.HOME->{
@@ -350,44 +378,34 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val batchOut=dispatchLines.filter{it.batchId in postedBatchIds}.groupBy{it.productId}.mapValues{(_,entries)->entries.sumOf{it.packs}}
   val lowStock=active.filter{p->((packedAll[p.id]?:0)-(legacyOut[p.id]?:0)-(batchOut[p.id]?:0)).coerceAtLeast(0)<=5}
   val availablePacks=active.sumOf{p->((packedAll[p.id]?:0)-(legacyOut[p.id]?:0)-(batchOut[p.id]?:0)).coerceAtLeast(0)}
-  LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF3F7FC)),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=14.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+  LazyColumn(Modifier.fillMaxSize().background(Page),contentPadding=PaddingValues(start=23.dp,end=23.dp,top=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
    item{
-    Surface(color=Color(0xFF0B1B31),shape=RoundedCornerShape(24.dp)){
-     Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-      Row(verticalAlignment=Alignment.CenterVertically){
-       Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Text("TCK FACTORYFLOW",fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=Color(0xFF62C9FF),letterSpacing=1.8.sp)
-        Text("Factory overview",fontSize=25.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
-        Text(java.text.SimpleDateFormat("EEE, dd MMM yyyy",Locale.US).format(Date())+" · Live factory records",fontSize=12.sp,color=Color(0xFFB9CBE0))
-       }
-       Surface(color=Color(0xFF1B3858),shape=RoundedCornerShape(14.dp)){
-        Column(Modifier.padding(horizontal=12.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-         Icon(Icons.Default.WbSunny,null,tint=Color(0xFFFFC857),modifier=Modifier.size(20.dp))
-         Text("DAY SHIFT",fontSize=9.sp,fontWeight=FontWeight.Bold,color=Color.White)
-        }
-       }
-      }
-      HorizontalDivider(color=Color(0xFF29435F))
-      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       Icon(Icons.Default.Circle,null,tint=if(session!=null)Color(0xFF36D399) else Color(0xFFFFC857),modifier=Modifier.size(9.dp))
-       Text(if(session!=null)"Connected · "+session!!.role else "Local device mode · Sign in for staff access",fontSize=11.sp,color=Color(0xFFD9E7F5))
-       Spacer(Modifier.weight(1f))
-       TextButton(onClick={dialog="login"},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text(if(session!=null)"Account" else "Sign in",color=Color(0xFF75D2FF),fontSize=11.sp)}
-      }
-     }
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)){
+     Text("Factory overview",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Navy)
+     Text("Your shift at a glance",fontSize=12.sp,color=Muted)
     }
    }
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text("Today's performance",fontSize=19.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Actual saved totals · no sample values",fontSize=11.sp,color=Muted)};TextButton(onClick={tab=PageTab.REPORTS}){Text("Reports  →")}}}
+   item{FactoryStatusBanner(if(session?.isCloud==true)"Cloud session · stock requires server confirmation" else "Local records · cloud stock not confirmed")}
+   item{
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     FactoryMetricTile("Good bottles today",good.toString(),"Accepted output",Modifier.weight(1f))
+     FactoryMetricTile("Finished packs today",packed.toString(),"Recorded packs",Modifier.weight(1f))
+    }
+   }
+   item{
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     FactoryMetricTile("Dispatches today",dispatched.toString(),"Packs dispatched",Modifier.weight(1f))
+     FactoryMetricTile("Active machines",machines.count{it.status=="RUNNING"}.toString(),"Running now",Modifier.weight(1f))
+    }
+   }
+   item{Text("Quick actions",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Navy)}
+   item{FactoryActionRow("Record production","Log output, good bottles and rejects",onClick={dialog="production"})}
+   item{FactoryActionRow("Review warehouse","Inspect stock and pending sync",onClick={tab=PageTab.STOCK})}
+   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text("Additional performance",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Navy);Text("Actual saved totals · no sample values",fontSize=11.sp,color=Muted)};TextButton(onClick={tab=PageTab.REPORTS}){Text("Reports →")}}}
    item{
     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
      HomeKpiCard("Produced today",produced.toString(),"Bottles",Icons.Default.WaterDrop,Color(0xFF147DEB),Modifier.weight(1f))
-     HomeKpiCard("Good bottles",good.toString(),"Accepted output",Icons.Default.CheckCircle,Color(0xFF119B79),Modifier.weight(1f))
-    }
-   }
-   item{
-    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
      HomeKpiCard("Rejected",rejected.toString(),String.format(Locale.US,"%.1f%% reject rate",rejectionRate),Icons.Default.WarningAmber,Color(0xFFD94F70),Modifier.weight(1f))
-     HomeKpiCard("Packs completed",packed.toString(),"Today",Icons.Default.Inventory2,Color(0xFF7656D9),Modifier.weight(1f))
     }
    }
    item{
