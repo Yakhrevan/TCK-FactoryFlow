@@ -34,6 +34,7 @@ Baseline CI: https://github.com/Yakhrevan/TCK-FactoryFlow/actions/runs/406460881
 8. **P1: Cloud dispatch acceptance is still unverified.** Per README and source, cloud production/packing callables exist but must be deployed and tested; authoritative dispatch cannot be called complete until Android dispatch posting, membership, stock initialization, and concurrent two-device tests pass.
 9. **P2: Main activity is monolithic.** `MainActivity.kt` exceeds 3,000 lines and hosts screen state, workflows, persistence orchestration, and many dialogs. This increases regression risk; migrate incrementally to feature ViewModels and screens.
 10. **P2: Small-text density and navigation hierarchy.** Repeated 9–11sp labels and 17 destinations behind a secondary menu reduce legibility and discoverability on 360–390dp displays. Apply the proposed design system and test font scaling to 200%.
+11. **P1: Cloud rejection could fall back to stale offline access.** The original login button retried local credentials after any Firebase error, including an inactive/missing membership. Cloud authorization failures now display the cloud error and do not trigger an automatic offline downgrade; a regression test covers this case.
 
 ## Required E2E runbook
 

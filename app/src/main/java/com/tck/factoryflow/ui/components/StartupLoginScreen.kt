@@ -324,11 +324,10 @@ fun StartupLoginScreen(
                                 isLoading = true
                                 if (firebaseConfigured) {
                                     onFirebaseSignIn(email.trim(), password) { err ->
-                                        // If firebase sign-in fails due to offline/network or local admin
-                                        onOfflineSignIn(currentPortal.id, email.trim(), password) { offlineErr ->
-                                            isLoading = false
-                                            errorMessage = "$err ($offlineErr)"
-                                        }
+                                        // Do not downgrade a rejected cloud membership to a cached
+                                        // local account; revocation and role checks must fail closed.
+                                        isLoading = false
+                                        errorMessage = err
                                     }
                                 } else {
                                     onOfflineSignIn(currentPortal.id, email.trim(), password) { err ->

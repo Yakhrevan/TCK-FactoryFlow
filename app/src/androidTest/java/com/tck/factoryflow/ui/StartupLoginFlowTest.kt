@@ -10,6 +10,7 @@ import com.tck.factoryflow.ui.components.StartupLoginScreen
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.Assert.assertFalse
 
 @RunWith(AndroidJUnit4::class)
 class StartupLoginFlowTest {
@@ -46,5 +47,22 @@ class StartupLoginFlowTest {
         composeRule.onNodeWithText("Staff Email / ID").assertIsDisplayed()
         composeRule.onNodeWithText("Manager", useUnmergedTree = true).performClick()
         composeRule.onNodeWithText("Manager Email / ID").assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudMembershipRejectionDoesNotDowngradeToOfflineLogin() {
+        var offlineCalled = false
+        composeRule.setContent {
+            StartupLoginScreen(
+                firebaseConfigured = true,
+                onFirebaseSignIn = { _, _, onError -> onError("Factory membership inactive") },
+                onOfflineSignIn = { _, _, _, _ -> offlineCalled = true }
+            )
+        }
+        composeRule.onNodeWithText("Admin Email / ID").performTextInput("admin@example.test")
+        composeRule.onNodeWithText("Password").performTextInput("correct-long-password")
+        composeRule.onNodeWithText("Sign In to Admin Portal").performClick()
+        composeRule.onNodeWithText("Factory membership inactive").assertIsDisplayed()
+        assertFalse("Failed cloud authorization cannot become offline authentication", offlineCalled)
     }
 }
