@@ -28,11 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tck.factoryflow.R
 
-private val Blue = Color(0xFF0756A4)
-private val Navy = Color(0xFF102B4E)
-private val Page = Color(0xFFF1F7FC)
-private val Muted = Color(0xFF6B7E93)
-private val Border = Color(0xFFDCE7F1)
+private val Blue = FactoryFlowColors.Blue
+private val Navy = FactoryFlowColors.Navy
+private val Page = FactoryFlowColors.Background
+private val Muted = FactoryFlowColors.Muted
+private val Border = FactoryFlowColors.Outline
 
 private data class PortalDef(
     val id: String,
@@ -64,8 +64,8 @@ fun StartupLoginScreen(
             subtitle = "Master Governance, Staff Access & Backups",
             hintEmail = "admin@tckfactory.com",
             icon = Icons.Default.AdminPanelSettings,
-            color = Color(0xFF6366F1),
-            gradient = Brush.horizontalGradient(listOf(Color(0xFF4F46E5), Color(0xFF7C3AED)))
+            color = Blue,
+            gradient = Brush.horizontalGradient(listOf(Blue, Navy))
         ),
         PortalDef(
             id = "manager",

@@ -2,7 +2,9 @@ package com.tck.factoryflow.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -21,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +63,53 @@ private val factoryFlowScheme = lightColorScheme(
 @Composable
 fun FactoryFlowTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = factoryFlowScheme, content = content)
+}
+
+/** Consistent page identity and primary action across the seventeen factory modules. */
+@Composable
+fun FactoryModuleHeader(
+    category: String,
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    actionIcon: ImageVector = Icons.Default.Add,
+    onAction: (() -> Unit)? = null
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            modifier = Modifier.size(50.dp),
+            color = FactoryFlowColors.SoftBlue,
+            shape = RoundedCornerShape(15.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(icon, contentDescription = null, tint = FactoryFlowColors.Blue, modifier = Modifier.size(25.dp))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(category.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = FactoryFlowColors.Blue, maxLines = 1)
+            Text(title, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = FactoryFlowColors.Navy, maxLines = 2)
+            Text(subtitle, fontSize = 12.sp, color = FactoryFlowColors.Muted, maxLines = 2)
+        }
+        if (!actionLabel.isNullOrBlank() && onAction != null) {
+            Button(
+                onClick = onAction,
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 11.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = FactoryFlowColors.Blue)
+            ) {
+                Icon(actionIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(4.dp))
+                Text(actionLabel, fontSize = 12.sp, maxLines = 1)
+            }
+        }
+    }
 }
 
 /** A status line that does not imply Firebase configuration means a successful sync. */
