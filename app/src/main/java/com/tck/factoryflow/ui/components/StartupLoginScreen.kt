@@ -152,7 +152,7 @@ fun StartupLoginScreen(
                                 )
                         )
                         Text(
-                            if (firebaseConfigured) "Server Connected · Realtime Cloud Sync" else "Offline Mode · Local Storage Active",
+                            if (firebaseConfigured) "Cloud sign-in available · Sync not verified" else "Offline mode · Local authentication required",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (firebaseConfigured) Color(0xFF16804A) else Color(0xFFB45309)

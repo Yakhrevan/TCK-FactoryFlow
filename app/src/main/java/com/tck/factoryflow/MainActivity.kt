@@ -265,9 +265,13 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
       val staff = dao.staffByEmail(cleanEmail)
           ?: error("No local staff account matches this email. Create and provision the staff account before offline sign-in.")
       require(staff.active) { "This staff account has been deactivated." }
+      require(FactoryAuthRepository(context).verifyOfflinePassword(cleanEmail, pass)) {
+       "Invalid offline credentials. Ask an administrator to provision this device."
+      }
       val expectedRole = when (cleanPortal) {
        "admin" -> setOf("owner", "admin")
        "manager" -> setOf("manager")
+       "staff" -> setOf("production_staff", "production", "operator", "packing_staff", "packing", "storekeeper", "dispatch_staff", "dispatch", "viewer")
        "production" -> setOf("production_staff", "production", "operator")
        "packing" -> setOf("packing_staff", "packing")
        "store" -> setOf("storekeeper")
@@ -1554,8 +1558,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  if(dialog=="fulfilOrder"&&selectedOrderId!=null){val order=orders.firstOrNull{it.id==selectedOrderId};val lines=orderLines.filter{it.orderId==selectedOrderId};if(order!=null)FulfilOrderForm(order,lines,{dialog="";selectedOrderId=null}){line,qty->scope.launch{runCatching{require(roleAllows(session,FactoryAction.POST_DISPATCH)){"Your role cannot update order fulfilment"};require(dao.setOrderLineFulfilled(line.id,qty)==1){"Fulfilment quantity is invalid"};val all=lines.map{if(it.id==line.id)it.copy(packsDispatched=qty) else it};val status=when{all.all{it.packsDispatched>=it.packsOrdered}->"FULFILLED";all.any{it.packsDispatched>0}->"PARTIAL";else->"OPEN"};dao.updateSalesOrderStatus(order.id,status);dao.enqueueSyncEvent(SyncOutboxEntity(eventKey="order-fulfilment:"+order.id+":"+line.id+":"+qty,organisationId=session?.organisationId?:"local-org",eventType="ORDER_FULFILMENT_UPDATED",payloadJson=JSONObject().put("orderId",order.id).put("lineId",line.id).put("packsFulfilled",qty).put("status",status).toString()));dao.insertAudit(AuditEventEntity(eventType="ORDER_FULFILMENT_UPDATED",entityType="sales_order",entityId=order.id.toString(),afterJson="fulfilment updated",reason="Order fulfilment progress updated; dispatch posting remains a separate operation",actorId=session?.uid?:"local"));message="Order fulfilment updated"}.onFailure{message=it.message}};dialog="";selectedOrderId=null}}
  if(dialog=="login"||dialog=="role_switcher")RoleSwitcherDialog(currentRole=session?.role?:"",onSelectRole={newRole->
   if(session?.isCloud==true){message="Cloud accounts cannot switch into a local role. Sign out and use the intended staff account."}
-  else if(session?.role !in setOf("owner","admin")){message="Only a local owner/admin can switch local test roles."}
-  else {val newSession=FactoryAuthRepository(context).setLocalRole(newRole);session=newSession;message="Local test role: ${newRole.uppercase()}";dialog=""}
+  else {message="Role switching without re-authentication is disabled. Sign out and sign in with the intended staff account."}
  },onDismiss={dialog=""},firebaseConfigured=FirebaseApp.getApps(context).isNotEmpty(),onFirebaseSignIn={email,password->if(FirebaseApp.getApps(context).isEmpty()){message="Cloud server not reachable. Check your connection."}else scope.launch{runCatching{FactoryAuthRepository(context).signIn(email,password)}.onSuccess{session=it;message="Signed in as "+it.role+" · "+it.organisationId;dialog=""}.onFailure{message=it.message?: "Sign-in failed."}}},onSyncNow={SyncScheduler.runNow(context);message="Cloud sync triggered"},onSignOut={FactoryAuthRepository(context).signOut();session=null;dialog="";message="Signed out"})
  if(dialog=="product")ProductForm(editingProduct,{dialog="";editingProduct=null}){n,s,c,p,icon,img->val existing=editingProduct;scope.launch{runCatching{require(roleAllows(session,FactoryAction.MANAGE_PRODUCTS)){"Your role cannot manage products"};val localId=if(existing==null)dao.insertProduct(ProductEntity(name=n,sizeLabel=s,colour=c,bottlesPerPack=p,iconName=icon,imageUri=img)) else {dao.updateProductWithHistory(existing.id,n,s,c,p,existing.active,session?.uid?:"local","Product configuration edited",session?.organisationId?:"local-org",iconName=icon,imageUri=img);existing.id};val saved=dao.productById(localId)?:error("Product was saved but could not be reloaded");if(session?.isCloud==true){runCatching{CloudInventoryRepository(context).upsertProduct(session!!,saved)}.getOrElse{error("Product saved locally, but cloud catalog sync failed: "+(it.message?:"unknown error"))}};SyncScheduler.runNow(context);message=if(p>0)"${n.trim()} saved · $p bottles per pack"+if(session?.isCloud==true)" · cloud catalog synced" else "" else "${n.trim()} saved"+if(session?.isCloud==true)" · cloud catalog synced" else ""}.onFailure{message=it.message}};dialog="";editingProduct=null}
  if(dialog=="production")ProductionForm(active,productionLines,machines,{dialog=""}){p,d,total,good,rejected,lineId,lineName,machineId,machineName,remarks->scope.launch{runCatching{require(roleAllows(session,FactoryAction.CREATE_PRODUCTION)){"Your role cannot post production"};ProductionQuantities(total,good,rejected).validate();require(p!=null){"Choose a product"};val entry=ProductionEntryEntity(productId=p.id,productNameSnapshot=p.name,productionDate=d,producedBottles=total,goodBottles=good,rejectedBottles=rejected,machineName=machineName.ifBlank{"Machine 1"},remarks=remarks,lineId=lineId,lineNameSnapshot=lineName,machineId=machineId);val cloudRepo=if(session?.isCloud==true)CloudInventoryRepository(context) else null;val cloudKey=if(session?.isCloud==true)cloudRepo!!.postProduction(session!!,p,entry) else "";val id=if(session?.isCloud==true)dao.recordCloudProduction(entry.copy(cloudOperationKey=cloudKey),session!!.uid) else dao.postProduction(entry,session?.organisationId?:"local-org",session?.uid?:"local");if(session?.isCloud==true)cloudRepo!!.acknowledgeProduction(entry,p,session!!);SyncScheduler.runNow(context);message="Production run #$id saved · $total bottles"+if(session?.isCloud==true)" · server confirmed" else " · local only"}.onFailure{message=it.message}};dialog=""}
@@ -3037,13 +3040,13 @@ private fun RoleSwitcherDialog(
   title = {
    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text("Staff & Role Management", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Navy)
-    Text("Select active staff role or sign in with cloud credentials.", fontSize = 12.sp, color = Muted)
+    Text("Roles are assigned to accounts. Sign out to change users.", fontSize = 12.sp, color = Muted)
    }
   },
   text = {
    Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     TabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent, contentColor = Blue) {
-     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Switch Role", fontWeight = FontWeight.Bold) })
+     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Role access", fontWeight = FontWeight.Bold) })
      Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Cloud Account", fontWeight = FontWeight.Bold) })
     }
 
@@ -3052,7 +3055,6 @@ private fun RoleSwitcherDialog(
      roles.forEach { role ->
       val isSelected = currentRole.equals(role.id, ignoreCase = true) || (role.id == "admin" && (currentRole.equals("owner", ignoreCase = true) || currentRole.isBlank()))
       Surface(
-       onClick = { onSelectRole(role.id) },
        shape = RoundedCornerShape(14.dp),
        color = if (isSelected) role.color.copy(alpha = 0.12f) else Color.White,
        border = androidx.compose.foundation.BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) role.color else Border)
@@ -3088,8 +3090,8 @@ private fun RoleSwitcherDialog(
       Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
        Icon(if (firebaseConfigured) Icons.Default.CloudDone else Icons.Default.CloudOff, null, tint = if (firebaseConfigured) Color(0xFF16804A) else Color(0xFF9B5B00))
        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(if (firebaseConfigured) "Server Connected" else "Offline-First Mode", fontWeight = FontWeight.Bold, color = Navy, fontSize = 13.sp)
-        Text(if (firebaseConfigured) "Staff credentials are verified securely through the cloud server. Roles and permissions are retrieved automatically." else "App is operating in local offline-first mode. All role permissions are active and enforced locally. Records synchronize immediately when server is online.", fontSize = 11.sp, color = Muted)
+        Text(if (firebaseConfigured) "Firebase configured" else "Local-only mode", fontWeight = FontWeight.Bold, color = Navy, fontSize = 13.sp)
+        Text(if (firebaseConfigured) "Cloud sign-in is available. Sync status requires a confirmed server response." else "Offline login requires a previously provisioned staff account and its password. Local records are not cloud-confirmed.", fontSize = 11.sp, color = Muted)
        }
       }
      }

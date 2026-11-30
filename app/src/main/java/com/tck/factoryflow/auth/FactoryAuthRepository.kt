@@ -6,6 +6,8 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.functions.FirebaseFunctions
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class FactorySession(
     val uid: String,
@@ -40,7 +42,8 @@ class FactoryAuthRepository(private val context: Context) {
 
     private suspend fun resolveRoleAndOrg(userUid: String, tokenClaims: Map<String, Any?>?, email: String?): MemberProfile {
         val claimOrg = tokenClaims?.get("organisationId") as? String
-        val org = claimOrg?.takeIf { it.isNotBlank() } ?: "tck-factory-01"
+        val org = claimOrg?.takeIf { it.isNotBlank() }
+            ?: error("This account has no organisation claim. Contact the administrator.")
         if (!hasFirebase()) error("Cloud authentication is unavailable.")
 
         val memberDoc = FirebaseFirestore.getInstance()
@@ -102,7 +105,7 @@ class FactoryAuthRepository(private val context: Context) {
     ): com.tck.factoryflow.data.StaffMemberEntity {
         require(name.isNotBlank()) { "Staff name cannot be empty." }
         require(email.isNotBlank() && email.contains("@")) { "Valid email address is required." }
-        require(password.length >= 6) { "Password must be at least 6 characters." }
+        require(password.length >= 10) { "Password must be at least 10 characters." }
 
         var generatedUid = "staff_${System.currentTimeMillis()}"
 
@@ -147,6 +150,11 @@ class FactoryAuthRepository(private val context: Context) {
             ).await()
         }
 
+        // Only credentials explicitly provisioned on this device enable offline login.
+        // Failed cloud provisioning above must never create an offline verifier.
+        withContext(Dispatchers.Default) {
+            OfflineCredentialStore(context).enroll(staff.email, password)
+        }
         db.factoryDao().insertStaffMember(staff)
         db.factoryDao().enqueueSyncEvent(
             com.tck.factoryflow.data.SyncOutboxEntity(
@@ -211,20 +219,8 @@ class FactoryAuthRepository(private val context: Context) {
         )
     }
 
-    fun setLocalRole(role: String, staffName: String = "Administrator"): FactorySession {
-        val cleanRole = role.lowercase().trim()
-        val session = FactorySession(
-            uid = "local_${cleanRole}_${System.currentTimeMillis() % 10000}",
-            email = if (cleanRole == "admin" || cleanRole == "owner") "admin@tck-factoryflow.com" else "$cleanRole@tck-factoryflow.com",
-            organisationId = "tck-factory-01",
-            role = cleanRole,
-            name = staffName,
-            allowedModules = "ALL",
-            isCloud = false
-        )
-        saveLocalSession(session)
-        return session
-    }
+    suspend fun verifyOfflinePassword(email: String, password: String): Boolean =
+        withContext(Dispatchers.Default) { OfflineCredentialStore(context).verify(email, password) }
 
     fun saveLocalSession(session: FactorySession) {
         prefs.edit()
@@ -248,16 +244,27 @@ class FactoryAuthRepository(private val context: Context) {
                 signOut()
                 return null
             }
-            return FactorySession(user.uid, user.email, profile.org, profile.role, profile.name, profile.allowedModules, isCloud = true)
+            return FactorySession(user.uid, user.email, profile.org, profile.role, profile.name,
+                profile.allowedModules, isCloud = true, factoryIds = profile.factoryIds)
         }
         val savedRole = prefs.getString("role", null) ?: return null
-        val uid = prefs.getString("uid", "local_$savedRole") ?: "local_$savedRole"
-        val email = prefs.getString("email", "$savedRole@tck-factoryflow.com")
+        val uid = prefs.getString("uid", null) ?: return null
+        val email = prefs.getString("email", null)
         val org = prefs.getString("org", "tck-factory-01") ?: "tck-factory-01"
-        val name = prefs.getString("name", "") ?: ""
-        val allowedModules = prefs.getString("allowedModules", "ALL") ?: "ALL"
         val isCloud = prefs.getBoolean("isCloud", false)
-        return FactorySession(uid, email, org, savedRole, name, allowedModules, isCloud)
+        // A cloud token must be present for a cloud session. Saved UI state is not authority.
+        if (isCloud) {
+            signOut()
+            return null
+        }
+        val staff = email?.let { com.tck.factoryflow.data.FactoryDatabase.get(context)
+            .factoryDao().staffByEmail(it.trim().lowercase(java.util.Locale.ROOT)) }
+        if (staff == null || !staff.active || staff.uid != uid || staff.role != savedRole ||
+            !OfflineCredentialStore(context).hasVerifier(staff.email)) {
+            signOut()
+            return null
+        }
+        return FactorySession(uid, staff.email, org, staff.role, staff.name, staff.allowedModules, false)
     }
 
     fun signOut() {
