@@ -43,6 +43,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import com.tck.factoryflow.ui.components.BottleProductCard
 import com.tck.factoryflow.ui.components.ProductThumbnail
 import com.tck.factoryflow.ui.components.BottleIconPicker
@@ -191,6 +192,7 @@ private fun PageTab.screenName():String=when(this){
    val label=when(destination){PageTab.HOME->"Home";PageTab.PRODUCTION->"Production";PageTab.STOCK->"Stock";else->"Dispatch"}
    val icon=when(destination){PageTab.HOME->Icons.Default.Home;PageTab.PRODUCTION->Icons.Default.PrecisionManufacturing;PageTab.STOCK->Icons.Default.Inventory2;else->Icons.Default.LocalShipping}
    NavigationBarItem(
+    modifier=Modifier.testTag("nav-${destination.name.lowercase(Locale.ROOT)}"),
     selected=tab==destination,
     onClick={onSelect(destination)},
     icon={Icon(icon,contentDescription=null)},
@@ -200,6 +202,7 @@ private fun PageTab.screenName():String=when(this){
    )
   }
   NavigationBarItem(
+   modifier=Modifier.testTag("nav-more"),
    selected=tab !in primaryTabs,
    onClick=onMore,
    icon={Icon(Icons.Default.GridView,contentDescription=null)},
@@ -2798,6 +2801,7 @@ private fun MenuNavigationRow(
  onClick: () -> Unit
 ) {
  Surface(
+  modifier = Modifier.testTag("menu-" + title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')),
   onClick = onClick,
   color = if (isSelected) Color(0xFFEAF5FC) else Color.White
  ) {
@@ -2889,7 +2893,7 @@ private fun FullSlideMenuScreen(
     }
 
     LazyColumn(
-     modifier = Modifier.weight(1f).fillMaxWidth(),
+     modifier = Modifier.weight(1f).fillMaxWidth().testTag("full-menu-list"),
      contentPadding = PaddingValues(16.dp),
      verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -2970,7 +2974,7 @@ private fun FullSlideMenuScreen(
          Icon(Icons.Default.CloudQueue, null, tint = Color(0xFF62C9FF), modifier = Modifier.size(22.dp))
          Column {
           Text("CLOUD & BACKUP TOOLS", fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 12.sp)
-          Text(if (firebaseConfigured) "Server Connected" else "Offline Mode · Local Storage", fontSize = 10.sp, color = Color(0xFFB9CBE0))
+          Text(if (firebaseConfigured) "Firebase configured · sync unverified" else "Offline Mode · Local Storage", fontSize = 10.sp, color = Color(0xFFB9CBE0))
          }
         }
         HorizontalDivider(color = Color(0xFF26456E))

@@ -78,7 +78,7 @@ fun FactoryModuleHeader(
     onAction: (() -> Unit)? = null
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { testTag = "module-" + title.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
