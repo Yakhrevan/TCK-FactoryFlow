@@ -121,4 +121,5 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/debug/**
             app/build/outputs/androidTest-results/connected/**
+            app/build/qa-screenshots/**
           if-no-files-found: warn

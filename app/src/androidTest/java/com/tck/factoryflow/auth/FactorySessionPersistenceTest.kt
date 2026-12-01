@@ -7,8 +7,10 @@ import com.tck.factoryflow.data.FactoryDatabase
 import com.tck.factoryflow.data.StaffMemberEntity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotNull
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
@@ -60,6 +62,47 @@ class FactorySessionPersistenceTest {
             assertNull(FactoryAuthRepository(context).currentSession())
         } finally {
             auth.signOut()
+        }
+    }
+
+    @Test
+    fun localStaffRegistrationCreatesVerifiedCredentialsAndLogoutClearsSession() {
+        runBlocking {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val repository = FactoryAuthRepository(context)
+            // Never create a real Firebase account from an instrumentation test.
+            assumeFalse("Offline-only test; Firebase is configured", repository.hasFirebase())
+
+            val email = "registered-${UUID.randomUUID()}@example.test"
+            try {
+                val created = repository.createStaffAccount(
+                    name = "Registered Test Staff",
+                    email = email,
+                    password = "test-offline-credential-2026",
+                    role = "viewer",
+                    allowedModules = "REPORTS",
+                    creatorUid = "local-test-owner"
+                )
+                assertEquals(email, created.email)
+                assertEquals("viewer", created.role)
+                assertTrue(OfflineCredentialStore(context).verify(email, "test-offline-credential-2026"))
+                assertNotNull(FactoryDatabase.get(context).factoryDao().staffByEmail(email))
+
+                repository.saveLocalSession(
+                    FactorySession(
+                        uid = created.uid,
+                        email = email,
+                        organisationId = "tck-factory-01",
+                        role = created.role,
+                        allowedModules = created.allowedModules
+                    )
+                )
+                assertNotNull(FactoryAuthRepository(context).currentSession())
+                repository.signOut()
+                assertNull(FactoryAuthRepository(context).currentSession())
+            } finally {
+                repository.signOut()
+            }
         }
     }
 }

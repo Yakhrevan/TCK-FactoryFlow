@@ -2960,6 +2960,10 @@ private fun FullSlideMenuScreen(
         MenuNavigationRow("Security Audit Trail", "Log of admin actions, reversals and updates", Icons.Default.Security, Color(0xFF4338CA), currentTab == PageTab.AUDIT) { onClose(); onSelectTab(PageTab.AUDIT) }
         HorizontalDivider(color = Border)
         MenuNavigationRow("Cloud Sync Outbox", "Cloud sync queue & pending server uploads", Icons.Default.Sync, Color(0xFF0284C7), currentTab == PageTab.SYNC) { onClose(); onSelectTab(PageTab.SYNC) }
+        if (session?.role.equals("owner", ignoreCase = true) || session?.role.equals("admin", ignoreCase = true)) {
+         HorizontalDivider(color = Border)
+         MenuNavigationRow("Team & Staff Access", "Manage factory roles, staff and access", Icons.Default.People, Color(0xFF2563EB), currentTab == PageTab.STAFF) { onClose(); onSelectTab(PageTab.STAFF) }
+        }
        }
       }
      }

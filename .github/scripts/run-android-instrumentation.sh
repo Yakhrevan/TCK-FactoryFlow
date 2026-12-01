@@ -10,6 +10,11 @@ adb logcat -c || true
 gradle connectedDebugAndroidTest
 test_exit=$?
 
+# Preserve optional screenshots made by the real-activity navigation test.
+# AOSP ATDs may lack framebuffer capture; absence of PNGs does not fail tests.
+mkdir -p app/build/qa-screenshots
+adb pull /sdcard/Android/data/com.tck.factoryflow/files/qa-screenshots/. app/build/qa-screenshots/ || true
+
 if [ "$test_exit" -ne 0 ]; then
   echo "===== ANDROID LOGCAT: FATAL / CRASH / ROOM ====="
   adb logcat -d -v threadtime | tail -n 1200 || true
