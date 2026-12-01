@@ -122,4 +122,5 @@ jobs:
             app/build/reports/androidTests/connected/debug/**
             app/build/outputs/androidTest-results/connected/**
             app/build/qa-screenshots/**
+            app/build/qa-diagnostics/**
           if-no-files-found: warn

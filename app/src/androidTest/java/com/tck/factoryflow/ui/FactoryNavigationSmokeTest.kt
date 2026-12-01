@@ -1,7 +1,7 @@
 package com.tck.factoryflow.ui
 
 import android.content.Context
-import android.graphics.Bitmap
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -24,27 +24,22 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
-import java.io.File
-import java.io.FileOutputStream
 
 /** Actual MainActivity journey with a provisioned local staff session. */
 @RunWith(AndroidJUnit4::class)
 class FactoryNavigationSmokeTest {
     @get:Rule val composeRule = createEmptyComposeRule()
 
-    /** Best-effort evidence only: a headless ATD can decline framebuffer capture. */
-    private fun capturePage(context: Context, pageName: String) {
+    /** Persist screenshots outside package storage, which the UTP runner cleans up. */
+    private fun capturePage(pageName: String) {
         try {
             composeRule.waitForIdle()
-            val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
-            try {
-                val folder = context.getExternalFilesDir("qa-screenshots") ?: return
-                check(folder.exists() || folder.mkdirs()) { "Unable to create QA screenshot folder" }
-                FileOutputStream(File(folder, "$pageName.png")).use { output ->
-                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Screenshot encoding failed" }
-                }
-            } finally {
-                bitmap.recycle()
+            val path = "/sdcard/Download/tck-factoryflow-qa/$pageName.png"
+            val command = "mkdir -p /sdcard/Download/tck-factoryflow-qa && screencap -p $path && ls -l $path"
+            val result = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+            val output = ParcelFileDescriptor.AutoCloseInputStream(result).bufferedReader().use { it.readText() }
+            if (!output.contains("$pageName.png")) {
+                Log.w("TCK_QA", "Screenshot command did not confirm $pageName: $output")
             }
         } catch (error: Exception) {
             Log.w("TCK_QA", "Screenshot unavailable for $pageName", error)
@@ -74,26 +69,26 @@ class FactoryNavigationSmokeTest {
                 composeRule.onAllNodesWithTag("dashboard-hero").fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onNodeWithTag("dashboard-hero").assertExists()
-            capturePage(context, "00-overview")
+            capturePage("00-overview")
 
             composeRule.onNodeWithTag("nav-production").performClick()
             composeRule.onNodeWithTag("module-production").assertExists()
-            capturePage(context, "01-production")
+            capturePage("01-production")
 
             composeRule.onNodeWithTag("nav-stock").performClick()
             composeRule.onNodeWithTag("module-finished-stock").assertExists()
-            capturePage(context, "02-stock")
+            capturePage("02-stock")
 
             composeRule.onNodeWithTag("nav-dispatch").performClick()
             composeRule.onNodeWithTag("module-dispatch").assertExists()
-            capturePage(context, "03-dispatch")
+            capturePage("03-dispatch")
 
             fun openMenuModule(menuTag: String, moduleTag: String) {
                 composeRule.onNodeWithTag("nav-more").performClick()
                 composeRule.onNodeWithTag("full-menu-list").performScrollToNode(hasTestTag(menuTag))
                 composeRule.onNodeWithTag(menuTag).performClick()
                 composeRule.onNodeWithTag(moduleTag).assertExists()
-                capturePage(context, moduleTag.removePrefix("module-"))
+                capturePage(moduleTag.removePrefix("module-"))
             }
 
             listOf(
@@ -118,7 +113,7 @@ class FactoryNavigationSmokeTest {
             composeRule.waitUntil(timeoutMillis = 20_000) {
                 composeRule.onAllNodesWithTag("dashboard-hero").fetchSemanticsNodes().isNotEmpty()
             }
-            capturePage(context, "99-overview-after-recreate")
+            capturePage("99-overview-after-recreate")
         } finally {
             scenario?.close()
             auth.signOut()

@@ -1,7 +1,7 @@
 # TCK FactoryFlow: Android E2E QA and UX review
 
 Date: 2026-12-01 (IST)
-Source branch: `feature/factoryflow-bottle-manufacturing` at `8f48810a0ed99d2e58d0e35da77b43d864430f3c`
+Review branch: `fix/offline-auth-e2e-ux-hardening` (draft PR #1; not merged)
 Figma concepts: https://www.figma.com/design/EbDQgWWRbVxYC9aNa5aavV
 Scope: **TCK FactoryFlow**, not the separate LYRA AI Assistant APK.
 
@@ -9,22 +9,24 @@ Scope: **TCK FactoryFlow**, not the separate LYRA AI Assistant APK.
 
 | Area | Status | Evidence / follow-up |
 | --- | --- | --- |
-| Android build | Previous CI pass | Latest baseline `build` job passed (debug and unsigned release assembly); APK not installed in this review session |
-| Installation and launch | Incomplete | No Android SDK, ADB, AVD, or `/dev/kvm` in the available execution environment; existing one-activity launch smoke test was not run successfully in the latest CI |
+| Android build | **Passed** | CI #278 built debug and unsigned release APKs; release remains unsigned |
+| Installation and launch | **Passed on hosted API 33 AOSP ATD** | Gradle installed app/test APKs; real `MainActivity` launch test passed. No physical-device or API 26/35 evidence |
 | Firebase email/password | Blocked | `app/google-services.json` intentionally absent; no test Firebase organisation, account, membership, or App Check provisioned |
-| Registration and logout | Code inspected; interactive test pending | Registration is **admin staff creation**, not public signup; test with disposable admin and staff identities, then revoke them |
-| Dashboard and navigation | Code inspected; interactive test pending | `PageTab` defines 17 module tabs; bottom bar exposes five and full menu exposes all |
+| Registration and logout | **Offline repository test passed** | Verified local staff registration, salted verifier, session and logout; not a live Firebase or admin UI provisioning journey |
+| Dashboard and navigation | **17 destinations opened in real Activity** | A provisioned offline admin traversed the bottom bar and full menu, with destination assertions. Form-submit journeys remain to be tested |
 | AI chat | Not applicable | No chat screen, LLM client, or AI-backend integration in this repository |
 | Notifications and permissions | Not implemented | Manifest currently has internet and network-state permissions; no Android notification permission or push flow |
-| Restart and session persistence | Code inspected; instrumentation pending | Cloud and local session restoration have distinct authentication paths; tests needed for revoked/disabled accounts |
-| Crash and performance | Incomplete | Latest baseline emulator job failed with **0 tests completed** and `Process crashed`; do not assume whether app or emulator is at fault without reliable logcat reproduction |
-| Backend TypeScript / Firestore rules | Previous CI pass | Latest baseline `backend-security` job passed; this is not live Firebase integration acceptance |
+| Restart and session persistence | **Partial pass** | MainActivity recreated after full navigation; separately local session survived repository re-instantiation, and logout cleared it. True process death/reboot and revoked cloud session untested |
+| Crash and performance | **No reported instrumentation failure** | 32/32 tests passed; crash-log gate, cold-start timing, `dumpsys gfxinfo` and PSS collection added for the follow-up run. No performance threshold or device matrix established |
+| Backend TypeScript / Firestore rules | **Passed** | CI #278 `backend-security` green, including Firestore emulator rules; this is not live Firebase acceptance |
 
-Baseline CI: https://github.com/Yakhrevan/TCK-FactoryFlow/actions/runs/40646088140
+Validated CI #278: https://github.com/Yakhrevan/TCK-FactoryFlow/actions/runs/46561620641 — **32 tests, 0 failures, 0 skips; all three jobs successful**.
+
+The CI #278 diagnostic ZIP did not contain screen PNGs. A follow-up change captures them to a public emulator QA folder before the test runner removes app storage. Until captured and inspected, the real visual quality of all screens is **not** asserted from screenshots.
 
 ## Security and functional findings
 
-1. **P0: Offline authentication accepted any non-blank password.** It looked up an active local staff record and portal role, but did not compare the submitted password to credentials. A local administrator record could therefore be impersonated by knowing its email. Fixed in the review branch by requiring a device-provisioned salted PBKDF2-SHA256 verifier and rejecting legacy accounts without one. Requires fresh emulator regression tests.
+1. **P0: Offline authentication accepted any non-blank password.** It looked up an active local staff record and portal role, but did not compare the submitted password to credentials. A local administrator record could therefore be impersonated by knowing its email. Fixed in the review branch by requiring a device-provisioned salted PBKDF2-SHA256 verifier and rejecting legacy accounts without one. Offline wrong-password and registration-verification instrumentation passed in CI #278.
 2. **P0/P1: Local role switcher offered role escalation.** The switcher allowed an authenticated local admin to create an arbitrary local role session without re-authentication. Its interactive role options are now display-only and the direct role-set helper is removed. A properly authenticated change-account workflow remains future work.
 3. **P1: Staff portal could not authenticate staff-role records.** The three-portal UI emits `staff`, but the old allowed-role mapping did not include `staff`; this rejected production, packing, warehouse, dispatch, and viewer roles. Mapping corrected in this review branch.
 4. **P1: Cloud organisation fallback.** Cloud role resolution previously defaulted a missing `organisationId` claim to a literal organisation. Now it fails closed when the claim is absent. Admin provisioning must set organisation claims before cloud sign-in.
@@ -92,8 +94,8 @@ The Figma file contains **18 editable 390×800 concepts**: login plus all 17 tab
 - Navigation must preserve selection and allow a reliable Back path. Avoid showing destructive actions without confirmation.
 - Account switching must always reauthenticate; never restore access after staff deactivation or a revoked cloud session.
 - Add structured crash/ANR collection with user consent, performance baselines, and an emulator matrix covering API 26/33/35.
-- **Release must remain blocked** until an Android emulator/test-device interactive run, the complete non-production cloud runbook, and the latest CI job all pass.
+- **Release must remain blocked** until a wider emulator/physical-device matrix, the full non-production cloud runbook, business-operation UI journeys, and release signing all pass. CI #278 is a valuable API 33 offline checkpoint, not release acceptance.
 
 ## Availability notes
 
-The current execution host did not have a local Android SDK/AVD or `/dev/kvm`, and SDK download endpoint was unreachable. The baseline GitHub Actions emulator ran but produced a failed instrumentation result. Figma concepts were created and checked for editable text/components and Roboto font usage. Canva design generation returned `quota_exceeded`; no Canva artifact was created. TinyFish was used to check official Android Material 3/Compose guidance. This report does not claim live Firebase, production backend, or emulator E2E success.
+This scratch execution host has no local Android SDK/AVD; testing ran on a **hosted GitHub Actions API 33 emulator**. The earlier baseline emulator crash was resolved by CI runner fixes; CI #278 passed 32/32 instrumentation tests. Figma concepts were created and checked for editable text/components and Roboto font usage; the native UI work preserves the original `tck_brand.png` logo. Canva design generation previously returned `quota_exceeded`, so no Canva design is claimed. TinyFish was used to check official Android Material 3/Compose guidance. **No live Firebase sign-in, AI chat, FCM delivery, full data-entry E2E, or production backend acceptance is claimed.**
