@@ -57,7 +57,7 @@ fi
 # UTP uninstalls the app after tests and connectedDebugAndroidTest does not
 # always leave an installable output APK. Assemble it explicitly for metrics.
 gradle :app:assembleDebug || test_exit=$?
-adb install -r app/build/outputs/apk/debug/app-debug.apk > app/build/qa-diagnostics/reinstall.txt 2>&1 || true
+adb install -r app/build/outputs/apk/debug/tck.apk > app/build/qa-diagnostics/reinstall.txt 2>&1 || true
 adb shell am force-stop com.tck.factoryflow || true
 adb shell am start -W -n com.tck.factoryflow/.MainActivity > app/build/qa-diagnostics/cold-start.txt || true
 adb shell sleep 2 || true

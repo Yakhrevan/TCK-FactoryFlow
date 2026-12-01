@@ -34,7 +34,7 @@ class FactoryNavigationSmokeTest {
             composeRule.waitForIdle()
             Log.i("TCK_QA_CAPTURE", "READY:$pageName")
             // Allow the independent ADB capture listener to read the marker.
-            Thread.sleep(900)
+            Thread.sleep(2000)
         } catch (error: Exception) {
             Log.w("TCK_QA", "Screenshot marker failed for $pageName", error)
         }

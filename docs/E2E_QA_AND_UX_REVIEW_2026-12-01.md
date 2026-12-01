@@ -9,8 +9,8 @@ Scope: **TCK FactoryFlow**, not the separate LYRA AI Assistant APK.
 
 | Area | Status | Evidence / follow-up |
 | --- | --- | --- |
-| Android build | **Passed** | CI #280 built debug and unsigned release APKs; release remains unsigned |
-| Installation and launch | **Passed on hosted API 33 AOSP ATD** | Gradle installed app/test APKs; real `MainActivity` launch test passed. No physical-device or API 26/35 evidence |
+| Android build | **Passed** | CI #281 built debug and unsigned release APKs; release remains unsigned |
+| Installation and launch | **Passed on hosted API 33 Google APIs emulator** | Gradle installed app/test APKs; real `MainActivity` launch test passed. No physical-device or API 26/35 evidence |
 | Firebase email/password | Blocked | `app/google-services.json` intentionally absent; no test Firebase organisation, account, membership, or App Check provisioned |
 | Registration and logout | **Offline repository test passed** | Verified local staff registration, salted verifier, session and logout; not a live Firebase or admin UI provisioning journey |
 | Dashboard and navigation | **17 destinations opened in real Activity** | A provisioned offline admin traversed the bottom bar and full menu, with destination assertions. Form-submit journeys remain to be tested |
@@ -18,15 +18,28 @@ Scope: **TCK FactoryFlow**, not the separate LYRA AI Assistant APK.
 | Notifications and permissions | Not implemented | Manifest currently has internet and network-state permissions; no Android notification permission or push flow |
 | Restart and session persistence | **Partial pass** | MainActivity recreated after full navigation; separately local session survived repository re-instantiation, and logout cleared it. True process death/reboot and revoked cloud session untested |
 | Crash and performance | **No reported instrumentation failure** | 32/32 tests passed with an empty `AndroidRuntime` fatal-error scan. UTP uninstalled the APK before the initial post-test cold-start attempt; reinstall/metrics fix awaits a new run. No performance threshold or device matrix established |
-| Backend TypeScript / Firestore rules | **Passed** | CI #280 `backend-security` green, including Firestore emulator rules; this is not live Firebase acceptance |
+| Backend TypeScript / Firestore rules | **Passed** | CI #281 `backend-security` green, including Firestore emulator rules; this is not live Firebase acceptance |
 
-Validated CI #280: https://github.com/Yakhrevan/TCK-FactoryFlow/actions/runs/46563755159 — **32 tests, 0 failures, 0 skips; all three jobs successful**.
+Validated CI #281: https://github.com/Yakhrevan/TCK-FactoryFlow/actions/runs/46564865205 — **32 tests, 0 failures, 0 skips; all three jobs successful**. Diagnostics artifact includes 19 PNG captures from the standard-rendering emulator.
 
-CI #280 captured 18 navigation/Activity-recreation frames and one cold-start frame, but every PNG was identical and black. This is expected for the Automated Test Device image, which disables hardware rendering (see [official Android documentation](https://developer.android.com/studio/test/managed-devices)). A follow-up uses a standard Google APIs emulator for visual capture. Until that yields nonblank inspected images, the real visual quality of all screens is **not** asserted from screenshots.
+CI #280 ATD screenshots were all black because Automated Test Devices disable hardware rendering (see [official Android documentation](https://developer.android.com/studio/test/managed-devices)). CI #281 switched to a standard Google APIs image: dashboard, production, stock, dispatch, and 12 other module screens showed rendered UI. **Reject the `bottle-products.png` capture:** the frame was taken while the More menu remained visible. **Reject `98-login-after-cold-start.png`:** it shows the device launcher because the reinstall script used `app-debug.apk` rather than this project's configured `tck.apk`. Both timing and APK filename are corrected in the follow-up. Functional tests still verified the Products destination; these are screenshot-evidence limits.
+
+## Screenshot-grounded UX observations (CI #281)
+
+1. **Dashboard:** The hero and first metric tile both show "Good bottles today". Deduplicate and put actionable exceptions or shift progress in that tile. Original TCK logo is visibly present in both top bar and hero.
+2. **Production/Packing/Staff/Reports:** Shared page headers are quite tall on the 360dp-class viewport; some subtitles wrap below large primary actions. Compact the header and standardize CTA size/location so the first actionable content starts higher.
+3. **Finished stock:** The screen shows `0 / 6` configured products and six low-stock alerts but no prominent "Configure product pack sizes" CTA at the top. This should be a blocking setup state, visually distinct from genuinely low warehouse stock.
+4. **Dispatch/Customers/Orders/Planning:** Empty states explain missing records, but most do not repeat the creation action in context. Add a "Create first…" button on each empty-state card and show the dependency sequence from customer/product to dispatch.
+5. **Sync outbox:** `STAFF_CREATED`, raw event keys and the long NEEDS_REVIEW explanatory paragraph read like diagnostics. Provide human-readable event names, status, last retry, and a short next-action line; keep identifiers in expandable details.
+6. **Staff:** Long account email wraps onto multiple lines inside both overview and staff cards. Use truncation/copy affordance and display role/active status separately; audit the permission matrix for large text scaling.
+7. **Reports:** Two manually formatted `yyyy-MM-dd` fields dominate the first viewport. Use accessible date pickers, a selected-period summary, and compact presets; provide export feedback.
+8. **Machinery:** Four tabs plus detailed cards are usable but tight on a narrow phone. Verify labels/selection/focus at 200% font scale, and improve machine-status hierarchy.
+
+The captures show baseline and empty states, not successful data-entry/modification flows; they cannot prove form validation, visual quality after nonempty data, or TalkBack accessibility.
 
 ## Security and functional findings
 
-1. **P0: Offline authentication accepted any non-blank password.** It looked up an active local staff record and portal role, but did not compare the submitted password to credentials. A local administrator record could therefore be impersonated by knowing its email. Fixed in the review branch by requiring a device-provisioned salted PBKDF2-SHA256 verifier and rejecting legacy accounts without one. Offline wrong-password and registration-verification instrumentation passed in CI #280.
+1. **P0: Offline authentication accepted any non-blank password.** It looked up an active local staff record and portal role, but did not compare the submitted password to credentials. A local administrator record could therefore be impersonated by knowing its email. Fixed in the review branch by requiring a device-provisioned salted PBKDF2-SHA256 verifier and rejecting legacy accounts without one. Offline wrong-password and registration-verification instrumentation passed in CI #281.
 2. **P0/P1: Local role switcher offered role escalation.** The switcher allowed an authenticated local admin to create an arbitrary local role session without re-authentication. Its interactive role options are now display-only and the direct role-set helper is removed. A properly authenticated change-account workflow remains future work.
 3. **P1: Staff portal could not authenticate staff-role records.** The three-portal UI emits `staff`, but the old allowed-role mapping did not include `staff`; this rejected production, packing, warehouse, dispatch, and viewer roles. Mapping corrected in this review branch.
 4. **P1: Cloud organisation fallback.** Cloud role resolution previously defaulted a missing `organisationId` claim to a literal organisation. Now it fails closed when the claim is absent. Admin provisioning must set organisation claims before cloud sign-in.
@@ -94,8 +107,8 @@ The Figma file contains **18 editable 390×800 concepts**: login plus all 17 tab
 - Navigation must preserve selection and allow a reliable Back path. Avoid showing destructive actions without confirmation.
 - Account switching must always reauthenticate; never restore access after staff deactivation or a revoked cloud session.
 - Add structured crash/ANR collection with user consent, performance baselines, and an emulator matrix covering API 26/33/35.
-- **Release must remain blocked** until a wider emulator/physical-device matrix, the full non-production cloud runbook, business-operation UI journeys, and release signing all pass. CI #280 is a valuable API 33 offline checkpoint, not release acceptance.
+- **Release must remain blocked** until a wider emulator/physical-device matrix, the full non-production cloud runbook, business-operation UI journeys, and release signing all pass. CI #281 is a valuable API 33 offline checkpoint, not release acceptance.
 
 ## Availability notes
 
-This scratch execution host has no local Android SDK/AVD; testing ran on a **hosted GitHub Actions API 33 emulator**. The earlier baseline emulator crash was resolved by CI runner fixes; CI #280 passed 32/32 instrumentation tests. Its ATD screenshot captures were black because ATDs lack hardware rendering; a standard emulator verification is pending. Figma concepts were created and checked for editable text/components and Roboto font usage; the native UI work preserves the original `tck_brand.png` logo. Canva design generation previously returned `quota_exceeded`, so no Canva design is claimed. TinyFish was used to check official Android Material 3/Compose guidance. **No live Firebase sign-in, AI chat, FCM delivery, full data-entry E2E, or production backend acceptance is claimed.**
+This scratch execution host has no local Android SDK/AVD; testing ran on a **hosted GitHub Actions API 33 Google APIs emulator**. The earlier baseline emulator crash was resolved by CI runner fixes; CI #281 passed 32/32 instrumentation tests. Rendered screenshots were visually inspected with two rejected captures, described above. Figma concepts were created and checked for editable text/components and Roboto font usage; the native UI work preserves the original `tck_brand.png` logo. Canva design generation previously returned `quota_exceeded`, so no Canva design is claimed. TinyFish was used to check official Android Material 3/Compose guidance. **No live Firebase sign-in, AI chat, FCM delivery, full data-entry E2E, or production backend acceptance is claimed.**
