@@ -7,20 +7,38 @@ adb wait-for-device
 adb shell getprop sys.boot_completed
 adb logcat -c || true
 
+# Capture actual visible frames while the instrumented app is still open.
+# UTP uninstalls its test APK/app at teardown, so pulling private app files
+# after Gradle finishes is too late. ADB capture runs under the host's shell.
+mkdir -p app/build/qa-screenshots
+capture_screenshots() {
+  adb logcat -v raw -s TCK_QA_CAPTURE:I '*:S' | while IFS= read -r line; do
+    if [[ "$line" =~ READY:([a-z0-9-]+) ]]; then
+      page_name="${BASH_REMATCH[1]}"
+      screenshot_file="app/build/qa-screenshots/$page_name.png"
+      adb exec-out screencap -p > "$screenshot_file"
+      if [ -s "$screenshot_file" ]; then
+        echo "Captured emulator screen: $page_name"
+      else
+        echo "Emulator framebuffer unavailable: $page_name"
+        rm -f "$screenshot_file"
+      fi
+    fi
+  done
+}
+capture_screenshots &
+capture_pid=$!
+
 gradle connectedDebugAndroidTest
 test_exit=$?
 
-# Preserve screenshots made by the real-activity navigation test. The test
-# writes into Download because UTP clears the app's private storage afterwards.
-# AOSP ATDs may lack framebuffer capture; absence of PNGs does not fail tests.
-mkdir -p app/build/qa-screenshots
-adb pull /sdcard/Download/tck-factoryflow-qa/. app/build/qa-screenshots/ || true
+sleep 2 # Let the final ADB screenshot finish before stopping the listener.
+kill "$capture_pid" 2>/dev/null || true
+wait "$capture_pid" 2>/dev/null || true
 
 # Keep measurable, device-generated quality evidence even on passing runs.
 # These figures describe the hosted API 33 emulator, not production devices.
 mkdir -p app/build/qa-diagnostics
-adb shell dumpsys gfxinfo com.tck.factoryflow > app/build/qa-diagnostics/gfxinfo.txt || true
-adb shell dumpsys meminfo com.tck.factoryflow > app/build/qa-diagnostics/meminfo.txt || true
 adb logcat -d -v brief -s AndroidRuntime:E > app/build/qa-diagnostics/android-runtime-errors.txt || true
 
 # A fatal main-app process exception should fail QA even if JUnit has already
@@ -30,10 +48,18 @@ if grep -Eq 'Process: com\.tck\.factoryflow([,[:space:]]|$)' app/build/qa-diagno
   test_exit=1
 fi
 
-# Force a real cold start after the tests, then record Android's own launch time.
-# Running this after instrumentation ensures it cannot influence test outcomes.
+# UTP uninstalls the app after tests. Reinstall the debug APK for cold-start,
+# memory, and frame diagnostics on a real running MainActivity.
+adb install -r app/build/outputs/apk/debug/app-debug.apk > app/build/qa-diagnostics/reinstall.txt 2>&1 || true
 adb shell am force-stop com.tck.factoryflow || true
 adb shell am start -W -n com.tck.factoryflow/.MainActivity > app/build/qa-diagnostics/cold-start.txt || true
+adb shell sleep 2 || true
+adb shell dumpsys gfxinfo com.tck.factoryflow > app/build/qa-diagnostics/gfxinfo.txt || true
+adb shell dumpsys meminfo com.tck.factoryflow > app/build/qa-diagnostics/meminfo.txt || true
+adb exec-out screencap -p > app/build/qa-screenshots/98-login-after-cold-start.png || true
+if [ ! -s app/build/qa-screenshots/98-login-after-cold-start.png ]; then
+  rm -f app/build/qa-screenshots/98-login-after-cold-start.png
+fi
 
 if [ "$test_exit" -ne 0 ]; then
   echo "===== ANDROID LOGCAT: FATAL / CRASH / ROOM ====="

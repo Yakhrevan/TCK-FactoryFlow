@@ -1,7 +1,6 @@
 package com.tck.factoryflow.ui
 
 import android.content.Context
-import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -12,7 +11,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.tck.factoryflow.MainActivity
 import com.tck.factoryflow.auth.FactoryAuthRepository
 import com.tck.factoryflow.auth.FactorySession
@@ -30,19 +28,15 @@ import java.util.UUID
 class FactoryNavigationSmokeTest {
     @get:Rule val composeRule = createEmptyComposeRule()
 
-    /** Persist screenshots outside package storage, which the UTP runner cleans up. */
+    /** The CI host listens for these markers and captures the visible emulator frame. */
     private fun capturePage(pageName: String) {
         try {
             composeRule.waitForIdle()
-            val path = "/sdcard/Download/tck-factoryflow-qa/$pageName.png"
-            val command = "mkdir -p /sdcard/Download/tck-factoryflow-qa && screencap -p $path && ls -l $path"
-            val result = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
-            val output = ParcelFileDescriptor.AutoCloseInputStream(result).bufferedReader().use { it.readText() }
-            if (!output.contains("$pageName.png")) {
-                Log.w("TCK_QA", "Screenshot command did not confirm $pageName: $output")
-            }
+            Log.i("TCK_QA_CAPTURE", "READY:$pageName")
+            // Allow the independent ADB capture listener to read the marker.
+            Thread.sleep(900)
         } catch (error: Exception) {
-            Log.w("TCK_QA", "Screenshot unavailable for $pageName", error)
+            Log.w("TCK_QA", "Screenshot marker failed for $pageName", error)
         }
     }
 
