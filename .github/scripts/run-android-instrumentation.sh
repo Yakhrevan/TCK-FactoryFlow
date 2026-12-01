@@ -6,6 +6,12 @@ set -uo pipefail
 adb wait-for-device
 adb shell getprop sys.boot_completed
 adb logcat -c || true
+# Some headless emulators boot with their display asleep: Compose semantics
+# still work, but screencap returns an entirely black framebuffer.
+adb shell input keyevent KEYCODE_WAKEUP || true
+adb shell wm dismiss-keyguard || true
+adb shell svc power stayon true || true
+adb shell settings put system screen_off_timeout 1800000 || true
 
 # Capture actual visible frames while the instrumented app is still open.
 # UTP uninstalls its test APK/app at teardown, so pulling private app files
@@ -48,8 +54,9 @@ if grep -Eq 'Process: com\.tck\.factoryflow([,[:space:]]|$)' app/build/qa-diagno
   test_exit=1
 fi
 
-# UTP uninstalls the app after tests. Reinstall the debug APK for cold-start,
-# memory, and frame diagnostics on a real running MainActivity.
+# UTP uninstalls the app after tests and connectedDebugAndroidTest does not
+# always leave an installable output APK. Assemble it explicitly for metrics.
+gradle :app:assembleDebug || test_exit=$?
 adb install -r app/build/outputs/apk/debug/app-debug.apk > app/build/qa-diagnostics/reinstall.txt 2>&1 || true
 adb shell am force-stop com.tck.factoryflow || true
 adb shell am start -W -n com.tck.factoryflow/.MainActivity > app/build/qa-diagnostics/cold-start.txt || true

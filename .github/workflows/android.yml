@@ -104,7 +104,9 @@ jobs:
           ANDROID_I_WANT_MY_TCG: 'yes'
         with:
           api-level: 33
-          target: aosp_atd
+          # Standard image retains hardware rendering for real UX screenshots;
+          # ATD images disable it and yield black screenshots despite green tests.
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
