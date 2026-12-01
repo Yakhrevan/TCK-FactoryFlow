@@ -43,6 +43,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import com.tck.factoryflow.ui.components.BottleProductCard
 import com.tck.factoryflow.ui.components.ProductThumbnail
 import com.tck.factoryflow.ui.components.BottleIconPicker
@@ -50,6 +51,14 @@ import com.tck.factoryflow.ui.components.DashboardMetricCard
 import com.tck.factoryflow.ui.components.PackCalculationCard
 import com.tck.factoryflow.ui.components.StartupErrorScreen
 import com.tck.factoryflow.ui.components.StartupLoginScreen
+import com.tck.factoryflow.ui.components.FactoryFlowTheme
+import com.tck.factoryflow.ui.components.FactoryStatusBanner
+import com.tck.factoryflow.ui.components.FactoryMetricTile
+import com.tck.factoryflow.ui.components.FactoryActionRow
+import com.tck.factoryflow.ui.components.FactoryDashboardHero
+import com.tck.factoryflow.ui.components.FactoryProductionTrend
+import com.tck.factoryflow.ui.components.FactoryModuleHeader
+import com.tck.factoryflow.ui.components.FactoryFlowColors
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.launch
 import java.io.File
@@ -60,7 +69,7 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Blue=Color(0xFF0756A4); private val Cyan=Color(0xFF13A7D8); private val Navy=Color(0xFF102B4E); private val Page=Color(0xFFF1F7FC); private val Muted=Color(0xFF6B7E93); private val Border=Color(0xFFDCE7F1)
+private val Blue=FactoryFlowColors.Blue; private val Cyan=Color(0xFF13A7D8); private val Navy=FactoryFlowColors.Navy; private val Page=FactoryFlowColors.Background; private val Muted=FactoryFlowColors.Muted; private val Border=FactoryFlowColors.Outline
 private fun today()=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(Date())
 private fun isServerOnline(context: android.content.Context): Boolean {
  val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager ?: return false
@@ -94,7 +103,7 @@ class MainActivity:ComponentActivity(){
   val daoResult = runCatching { db.factoryDao() }
   if (daoResult.isFailure) {
    val err = daoResult.exceptionOrNull()?.message ?: "Database initialization error"
-   setContent { StartupErrorScreen(error = err, onRetry = { recreate() }) }
+   setContent { FactoryFlowTheme { StartupErrorScreen(error = err, onRetry = { recreate() }) } }
    return
   }
   val dao = daoResult.getOrThrow()
@@ -137,7 +146,7 @@ class MainActivity:ComponentActivity(){
    SyncScheduler.schedule(this)
    SyncScheduler.runNow(this)
   }
-  setContent { FactoryApp(dao) }
+  setContent { FactoryFlowTheme { FactoryApp(dao) } }
  }
 }
 
@@ -163,6 +172,46 @@ class MainActivity:ComponentActivity(){
 }
 
 private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECTRICITY,REPORTS,CUSTOMERS,MACHINES,QUALITY,PLANNING,ORDERS,MOVEMENTS,AUDIT,STAFF,SYNC}
+private fun PageTab.screenName():String=when(this){
+ PageTab.HOME->"Overview";PageTab.PRODUCTS->"Products";PageTab.PRODUCTION->"Production";PageTab.PACKING->"Packing"
+ PageTab.STOCK->"Inventory";PageTab.DISPATCH->"Dispatch";PageTab.ELECTRICITY->"Electricity";PageTab.REPORTS->"Reports"
+ PageTab.CUSTOMERS->"Customers";PageTab.MACHINES->"Machinery";PageTab.QUALITY->"Quality";PageTab.PLANNING->"Planning"
+ PageTab.ORDERS->"Sales orders";PageTab.MOVEMENTS->"Stock movements";PageTab.AUDIT->"Audit trail";PageTab.STAFF->"Staff"
+ PageTab.SYNC->"Sync status"
+}
+
+/** Main navigation follows the shared Figma design; all other modules live under More. */
+@Composable private fun FactoryBottomBar(
+ tab:PageTab,
+ onSelect:(PageTab)->Unit,
+ onMore:()->Unit
+){
+ val primaryTabs=listOf(PageTab.HOME,PageTab.PRODUCTION,PageTab.STOCK,PageTab.DISPATCH)
+ NavigationBar(containerColor=Color.White,tonalElevation=2.dp){
+  primaryTabs.forEach{destination->
+   val label=when(destination){PageTab.HOME->"Home";PageTab.PRODUCTION->"Production";PageTab.STOCK->"Stock";else->"Dispatch"}
+   val icon=when(destination){PageTab.HOME->Icons.Default.Home;PageTab.PRODUCTION->Icons.Default.PrecisionManufacturing;PageTab.STOCK->Icons.Default.Inventory2;else->Icons.Default.LocalShipping}
+   NavigationBarItem(
+    modifier=Modifier.testTag("nav-${destination.name.lowercase(Locale.ROOT)}"),
+    selected=tab==destination,
+    onClick={onSelect(destination)},
+    icon={Icon(icon,contentDescription=null)},
+    label={Text(label,fontSize=11.sp,maxLines=1)},
+    alwaysShowLabel=true,
+    colors=NavigationBarItemDefaults.colors(selectedIconColor=Blue,selectedTextColor=Blue,indicatorColor=Color(0xFFE6F0FA),unselectedIconColor=Muted,unselectedTextColor=Muted)
+   )
+  }
+  NavigationBarItem(
+   modifier=Modifier.testTag("nav-more"),
+   selected=tab !in primaryTabs,
+   onClick=onMore,
+   icon={Icon(Icons.Default.GridView,contentDescription=null)},
+   label={Text("More",fontSize=11.sp)},
+   alwaysShowLabel=true,
+   colors=NavigationBarItemDefaults.colors(selectedIconColor=Blue,selectedTextColor=Blue,indicatorColor=Color(0xFFE6F0FA),unselectedIconColor=Muted,unselectedTextColor=Muted)
+  )
+ }
+}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun FactoryApp(dao:FactoryDao){
   var tab by remember{mutableStateOf(PageTab.HOME)}; var showTools by remember{mutableStateOf(false)}; var dialog by remember{mutableStateOf("")}; var session by remember{mutableStateOf<FactorySession?>(null)}; var isCheckingSession by remember{mutableStateOf(true)}; var editingProduct by remember{mutableStateOf<ProductEntity?>(null)}; var deletingProduct by remember{mutableStateOf<ProductEntity?>(null)}; var deletingMachine by remember{mutableStateOf<MachineEntity?>(null)}; var deletingLine by remember{mutableStateOf<ProductionLineEntity?>(null)}; var editingStaff by remember{mutableStateOf<StaffMemberEntity?>(null)}; var productSubTab by remember{mutableIntStateOf(0)}; var editingCustomer by remember{mutableStateOf<CustomerEntity?>(null)}; var selectedMachineId by remember{mutableStateOf<Long?>(null)}; var selectedMachineEventId by remember{mutableStateOf<Long?>(null)}; var selectedOrderId by remember{mutableStateOf<Long?>(null)}; var reversalBatchId by remember{mutableStateOf<Long?>(null)}; var reversalPackingId by remember{mutableStateOf<Long?>(null)}; var message by remember{mutableStateOf<String?>(null)}; var reportFrom by remember{mutableStateOf(today().substring(0,7)+"-01")}; var reportTo by remember{mutableStateOf(today())}; var productSearch by remember{mutableStateOf("")}; var movementSearch by remember{mutableStateOf("")}; var stockSearch by remember{mutableStateOf("")}; var productionSearch by remember{mutableStateOf("")}; var customerSearch by remember{mutableStateOf("")}; var dispatchSearch by remember{mutableStateOf("")}; var editingLine by remember{mutableStateOf<ProductionLineEntity?>(null)}; var editingMachine by remember{mutableStateOf<MachineEntity?>(null)}; var assigningMachine by remember{mutableStateOf<MachineEntity?>(null)}; var machineSubTab by remember{mutableIntStateOf(0)}; var selectedLineFilterId by remember{mutableStateOf<Long?>(null)}; var machineSearch by remember{mutableStateOf("")}; val scope=rememberCoroutineScope(); var cloudStockSnapshot by remember{mutableStateOf<CloudStockSnapshot?>(null)}; var cloudStockError by remember{mutableStateOf<String?>(null)}; var cloudStockLoading by remember{mutableStateOf(false)}
@@ -265,9 +314,13 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
       val staff = dao.staffByEmail(cleanEmail)
           ?: error("No local staff account matches this email. Create and provision the staff account before offline sign-in.")
       require(staff.active) { "This staff account has been deactivated." }
+      require(FactoryAuthRepository(context).verifyOfflinePassword(cleanEmail, pass)) {
+       "Invalid offline credentials. Ask an administrator to provision this device."
+      }
       val expectedRole = when (cleanPortal) {
        "admin" -> setOf("owner", "admin")
        "manager" -> setOf("manager")
+       "staff" -> setOf("production_staff", "production", "operator", "packing_staff", "packing", "storekeeper", "dispatch_staff", "dispatch", "viewer")
        "production" -> setOf("production_staff", "production", "operator")
        "packing" -> setOf("packing_staff", "packing")
        "store" -> setOf("storekeeper")
@@ -297,22 +350,20 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
    }
   )
  } else {
- Scaffold(topBar={TopAppBar(title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){Surface(shape=RoundedCornerShape(10.dp),color=Color.White,border=androidx.compose.foundation.BorderStroke(1.dp,Border),modifier=Modifier.size(42.dp)){Box(contentAlignment=Alignment.Center,modifier=Modifier.padding(2.dp)){androidx.compose.foundation.Image(painter=androidx.compose.ui.res.painterResource(R.drawable.tck_brand),contentDescription="TCK Logo",modifier=Modifier.fillMaxSize())}};Column{Text("TCK Bottle Manufacturing",fontWeight=FontWeight.ExtraBold,color=Navy,fontSize=16.sp,maxLines=1);Text("MANUFACTURING OPERATIONS",fontSize=9.sp,color=Muted,letterSpacing=1.2.sp)} }},actions={
- Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)){
-  Surface(
-   onClick={dialog="role_switcher"},
-   shape=RoundedCornerShape(20.dp),
-   color=when(session?.role?.lowercase()){"admin","owner"->Color(0xFFF3E8FF);"manager"->Color(0xFFE0F2FE);"production_staff","operator"->Color(0xFFDCFCE7);else->Color(0xFFEFF6FF)},
-   border=androidx.compose.foundation.BorderStroke(1.dp,when(session?.role?.lowercase()){"admin","owner"->Color(0xFFC084FC);"manager"->Cyan;"production_staff","operator"->Color(0xFF86EFAC);else->Color(0xFFBFDBFE)})
-  ){
-   Row(Modifier.padding(horizontal=9.dp,vertical=5.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(5.dp)){
-    Box(Modifier.size(7.dp).background(if(FirebaseApp.getApps(context).isNotEmpty())Color(0xFF16804A) else Color(0xFFEAB308),RoundedCornerShape(4.dp)))
-    Text(session?.role?.uppercase()?:"ADMIN",fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=when(session?.role?.lowercase()){"admin","owner"->Color(0xFF6B21A8);"manager"->Color(0xFF0369A1);"production_staff","operator"->Color(0xFF15803D);else->Blue})
-   }
+ Scaffold(topBar={TopAppBar(title={Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)){
+  Surface(shape=RoundedCornerShape(10.dp),color=Color.White,border=androidx.compose.foundation.BorderStroke(1.dp,Border),modifier=Modifier.size(42.dp)){
+   androidx.compose.foundation.Image(painter=androidx.compose.ui.res.painterResource(R.drawable.tck_brand),contentDescription="Original TCK logo",modifier=Modifier.padding(3.dp))
   }
+  Column{
+   Text("FACTORYFLOW",fontSize=14.sp,fontWeight=FontWeight.ExtraBold,color=Navy,maxLines=1)
+   Text(tab.screenName(),fontSize=11.sp,color=Muted,maxLines=1)
+  }
+ }},actions={
+ Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)){
+  Text(if(session?.isCloud==true)"CLOUD" else "LOCAL",fontSize=9.sp,color=Muted)
   IconButton(
    onClick={showTools=true},
-   modifier=Modifier.size(38.dp).background(Color(0xFFEAF5FC),RoundedCornerShape(10.dp))
+   modifier=Modifier.size(48.dp).background(Color(0xFFEAF5FC),RoundedCornerShape(10.dp))
   ){
    Icon(Icons.Default.Menu,contentDescription="Full Slide Menu",tint=Navy,modifier=Modifier.size(20.dp))
   }
@@ -322,12 +373,12 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
     session=null
     message="Signed out"
    },
-   modifier=Modifier.size(38.dp).background(Color(0xFFFEE2E2),RoundedCornerShape(10.dp))
+   modifier=Modifier.size(48.dp).background(Color(0xFFFEE2E2),RoundedCornerShape(10.dp))
   ){
    Icon(Icons.Default.Logout,contentDescription="Sign Out",tint=Color(0xFFDC2626),modifier=Modifier.size(18.dp))
   }
  }
-},colors=TopAppBarDefaults.topAppBarColors(containerColor=Color.White))},bottomBar={NavigationBar(containerColor=Color.White,tonalElevation=8.dp){listOf(PageTab.HOME,PageTab.PRODUCTION,PageTab.MACHINES,PageTab.DISPATCH,PageTab.STAFF).forEach{t->NavigationBarItem(selected=tab==t,onClick={tab=t},icon={Icon(when(t){PageTab.HOME->Icons.Default.Home;PageTab.PRODUCTION->Icons.Default.Build;PageTab.MACHINES->Icons.Default.PrecisionManufacturing;PageTab.DISPATCH->Icons.Default.LocalShipping;else->Icons.Default.People},null)},label={Text(when(t){PageTab.HOME->"Home";PageTab.PRODUCTION->"Production";PageTab.MACHINES->"Machinery";PageTab.DISPATCH->"Dispatch";else->"Staff"},fontSize=10.sp,fontWeight=if(tab==t)FontWeight.Bold else FontWeight.Normal,maxLines=1)},colors=NavigationBarItemDefaults.colors(selectedIconColor=Navy,selectedTextColor=Navy,indicatorColor=Color(0xFFDCEEFF),unselectedIconColor=Muted,unselectedTextColor=Muted))}}},containerColor=Page){padding->
+},colors=TopAppBarDefaults.topAppBarColors(containerColor=Color.White))},bottomBar={FactoryBottomBar(tab,onSelect={tab=it},onMore={showTools=true})},containerColor=Page){padding->
  Box(Modifier.fillMaxSize().padding(padding)){
  when(tab){
  PageTab.HOME->{
@@ -346,44 +397,34 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val batchOut=dispatchLines.filter{it.batchId in postedBatchIds}.groupBy{it.productId}.mapValues{(_,entries)->entries.sumOf{it.packs}}
   val lowStock=active.filter{p->((packedAll[p.id]?:0)-(legacyOut[p.id]?:0)-(batchOut[p.id]?:0)).coerceAtLeast(0)<=5}
   val availablePacks=active.sumOf{p->((packedAll[p.id]?:0)-(legacyOut[p.id]?:0)-(batchOut[p.id]?:0)).coerceAtLeast(0)}
-  LazyColumn(Modifier.fillMaxSize().background(Color(0xFFF3F7FC)),contentPadding=PaddingValues(start=16.dp,end=16.dp,top=14.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+  val productionTrend=(6 downTo 0).map{daysAgo->
+   val day=java.util.Calendar.getInstance().apply{add(java.util.Calendar.DAY_OF_YEAR,-daysAgo)}.time
+   val key=SimpleDateFormat("yyyy-MM-dd",Locale.US).format(day)
+   SimpleDateFormat("EEE",Locale.US).format(day) to production.filter{it.productionDate==key}.sumOf{it.goodBottles}
+  }
+  LazyColumn(Modifier.fillMaxSize().background(Page),contentPadding=PaddingValues(start=23.dp,end=23.dp,top=20.dp,bottom=24.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+   item{FactoryDashboardHero(goodBottles=good,totalBottles=produced,cloudSession=session?.isCloud==true,role=session?.role?:"STAFF")}
    item{
-    Surface(color=Color(0xFF0B1B31),shape=RoundedCornerShape(24.dp)){
-     Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
-      Row(verticalAlignment=Alignment.CenterVertically){
-       Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
-        Text("TCK FACTORYFLOW",fontSize=10.sp,fontWeight=FontWeight.ExtraBold,color=Color(0xFF62C9FF),letterSpacing=1.8.sp)
-        Text("Factory overview",fontSize=25.sp,fontWeight=FontWeight.ExtraBold,color=Color.White)
-        Text(java.text.SimpleDateFormat("EEE, dd MMM yyyy",Locale.US).format(Date())+" · Live factory records",fontSize=12.sp,color=Color(0xFFB9CBE0))
-       }
-       Surface(color=Color(0xFF1B3858),shape=RoundedCornerShape(14.dp)){
-        Column(Modifier.padding(horizontal=12.dp,vertical=10.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(4.dp)){
-         Icon(Icons.Default.WbSunny,null,tint=Color(0xFFFFC857),modifier=Modifier.size(20.dp))
-         Text("DAY SHIFT",fontSize=9.sp,fontWeight=FontWeight.Bold,color=Color.White)
-        }
-       }
-      }
-      HorizontalDivider(color=Color(0xFF29435F))
-      Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-       Icon(Icons.Default.Circle,null,tint=if(session!=null)Color(0xFF36D399) else Color(0xFFFFC857),modifier=Modifier.size(9.dp))
-       Text(if(session!=null)"Connected · "+session!!.role else "Local device mode · Sign in for staff access",fontSize=11.sp,color=Color(0xFFD9E7F5))
-       Spacer(Modifier.weight(1f))
-       TextButton(onClick={dialog="login"},contentPadding=PaddingValues(horizontal=8.dp,vertical=0.dp)){Text(if(session!=null)"Account" else "Sign in",color=Color(0xFF75D2FF),fontSize=11.sp)}
-      }
-     }
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     FactoryMetricTile("Good bottles today",good.toString(),"Accepted output",Modifier.weight(1f))
+     FactoryMetricTile("Finished packs today",packed.toString(),"Recorded packs",Modifier.weight(1f))
     }
    }
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text("Today's performance",fontSize=19.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Actual saved totals · no sample values",fontSize=11.sp,color=Muted)};TextButton(onClick={tab=PageTab.REPORTS}){Text("Reports  →")}}}
+   item{
+    Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+     FactoryMetricTile("Dispatches today",dispatched.toString(),"Packs dispatched",Modifier.weight(1f))
+     FactoryMetricTile("Active machines",machines.count{it.status=="RUNNING"}.toString(),"Running now",Modifier.weight(1f))
+    }
+   }
+   item{FactoryProductionTrend(productionTrend)}
+   item{Text("Quick actions",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Navy)}
+   item{FactoryActionRow("Record production","Log output, good bottles and rejects",onClick={dialog="production"})}
+   item{FactoryActionRow("Review warehouse","Inspect stock and pending sync",onClick={tab=PageTab.STOCK})}
+   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){Text("Additional performance",fontSize=17.sp,fontWeight=FontWeight.Bold,color=Navy);Text("Actual saved totals · no sample values",fontSize=11.sp,color=Muted)};TextButton(onClick={tab=PageTab.REPORTS}){Text("Reports →")}}}
    item{
     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
      HomeKpiCard("Produced today",produced.toString(),"Bottles",Icons.Default.WaterDrop,Color(0xFF147DEB),Modifier.weight(1f))
-     HomeKpiCard("Good bottles",good.toString(),"Accepted output",Icons.Default.CheckCircle,Color(0xFF119B79),Modifier.weight(1f))
-    }
-   }
-   item{
-    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){
      HomeKpiCard("Rejected",rejected.toString(),String.format(Locale.US,"%.1f%% reject rate",rejectionRate),Icons.Default.WarningAmber,Color(0xFFD94F70),Modifier.weight(1f))
-     HomeKpiCard("Packs completed",packed.toString(),"Today",Icons.Default.Inventory2,Color(0xFF7656D9),Modifier.weight(1f))
     }
    }
    item{
@@ -454,18 +495,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val shown = filteredByStatus.filter{(it.name+" "+it.sizeLabel+" "+it.colour).contains(productSearch,true)}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
    item{
-    Row(verticalAlignment=Alignment.CenterVertically){
-     Column(Modifier.weight(1f)){
-      Text("PRODUCT MASTER",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp)
-      Text("Products",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy)
-      Text(products.count{it.active}.toString()+" active products · "+products.count{!it.active}+" deactivated",fontSize=12.sp,color=Muted)
-     }
-     Button(onClick={editingProduct=null;dialog="product"},shape=RoundedCornerShape(14.dp)){
-      Icon(Icons.Default.Add,null)
-      Spacer(Modifier.width(5.dp))
-      Text("Add product")
-     }
-    }
+    FactoryModuleHeader("Product master","Bottle products",products.count{it.active}.toString()+" active · "+products.count{!it.active}+" deactivated",Icons.Default.WaterDrop,actionLabel="Add",onAction={editingProduct=null;dialog="product"})
    }
    item{
     OutlinedTextField(
@@ -568,7 +598,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val todayRows=production.filter{it.productionDate==date}
   val total=todayRows.sumOf{it.producedBottles};val goodToday=todayRows.sumOf{it.goodBottles};val rejectToday=todayRows.sumOf{it.rejectedBottles}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("SHOP FLOOR",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Production",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Record and review each production run",fontSize=12.sp,color=Muted)};Button(onClick={dialog="production"},shape=RoundedCornerShape(14.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(4.dp));Text("New run")}}}
+   item{FactoryModuleHeader("Shop floor","Production","Record and review production runs",Icons.Default.PrecisionManufacturing,actionLabel="New run",onAction={dialog="production"})}
    item{Surface(color=Navy,shape=RoundedCornerShape(20.dp)){Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("TODAY'S OUTPUT",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Cyan,letterSpacing=1.2.sp);Text(total.toString()+" bottles",fontSize=30.sp,fontWeight=FontWeight.ExtraBold,color=Color.White);LinearProgressIndicator(progress={if(total>0)goodToday.toFloat()/total else 0f},modifier=Modifier.fillMaxWidth().height(7.dp),color=Color(0xFF35C38B),trackColor=Color(0xFF35516E));Row(horizontalArrangement=Arrangement.SpaceBetween,modifier=Modifier.fillMaxWidth()){Text("Good  $goodToday",fontSize=12.sp,color=Color.White);Text("Rejected  $rejectToday",fontSize=12.sp,color=Color(0xFFFFC56B))}}}}
    item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Metric("Production runs",todayRows.size.toString(),Modifier.weight(1f));Metric("Reject rate",String.format(Locale.US,"%.1f%%",if(total>0)rejectToday*100.0/total else 0.0),Modifier.weight(1f))}}
    item{
@@ -611,7 +641,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val packedToday=packing.filter{it.packingDate==date}
   val bottleCount=packedToday.sumOf{it.bottlesConsumed};val packCount=packedToday.sumOf{it.completePacks};val looseCount=packedToday.sumOf{it.looseBottles}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("FINISHING LINE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Packing",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Convert good bottles into finished packs",fontSize=12.sp,color=Muted)};Button(onClick={dialog="packing"},shape=RoundedCornerShape(14.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(4.dp));Text("New batch")}}}
+   item{FactoryModuleHeader("Finishing line","Packing","Convert good bottles to finished packs",Icons.Default.Inventory2,actionLabel="New batch",onAction={dialog="packing"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Metric("Packs today",packCount.toString(),Modifier.weight(1f));Metric("Bottles used",bottleCount.toString(),Modifier.weight(1f))}}
    item{Surface(color=Color(0xFFEAF5FC),shape=RoundedCornerShape(17.dp)){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.Info,null,tint=Blue);Column(Modifier.weight(1f).padding(start=10.dp)){Text("Pack calculation",fontWeight=FontWeight.Bold,color=Navy);Text("The configured product pack size determines complete packs and remaining loose bottles.",fontSize=11.sp,color=Muted)};Column(horizontalAlignment=Alignment.End){Text(looseCount.toString(),fontSize=20.sp,fontWeight=FontWeight.Bold,color=Blue);Text("loose today",fontSize=9.sp,color=Muted)}}}}
    item{Text("Packing history",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Navy)}
@@ -631,7 +661,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val posted=dispatchBatches.filter{it.status=="POSTED"}
   val shownBatches=dispatchBatches.filter{(it.customerNameSnapshot+" "+it.dispatchReference+" "+it.dispatchDate+" "+it.status).contains(dispatchSearch,true)}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("OUTBOUND LOGISTICS",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Dispatch",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Customer deliveries and finished-goods movement",fontSize=12.sp,color=Muted)};Button(onClick={dialog="dispatch"},shape=RoundedCornerShape(14.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(4.dp));Text("New")}}}
+   item{FactoryModuleHeader("Outbound logistics","Dispatch","Customer deliveries and stock movement",Icons.Default.LocalShipping,actionLabel="New",onAction={dialog="dispatch"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Metric("Posted",posted.size.toString(),Modifier.weight(1f));Metric("Total packs",dispatchLines.filter{it.batchId in posted.map{b->b.id}}.sumOf{it.packs}.plus(dispatches.sumOf{it.packsDispatched}).toString(),Modifier.weight(1f))}}
    item{OutlinedTextField(dispatchSearch,{dispatchSearch=it},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(15.dp),leadingIcon={Icon(Icons.Default.Search,null)},placeholder={Text("Search customer, reference or status")})}
    item{Text("Dispatch history",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Navy)}
@@ -656,7 +686,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val totalUnits=meters.filter{it.readingDate.startsWith(date.substring(0,7))}.sumOf{it.consumption}
   val latest=sorted.firstOrNull()
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("ENERGY MONITORING",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Electricity",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Meter readings and consumption history",fontSize=12.sp,color=Muted)};Button(onClick={dialog="meter"},shape=RoundedCornerShape(14.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(4.dp));Text("Reading")}}}
+   item{FactoryModuleHeader("Energy monitoring","Electricity","Meter readings and consumption",Icons.Default.Bolt,actionLabel="Reading",onAction={dialog="meter"})}
    item{Surface(color=Navy,shape=RoundedCornerShape(20.dp)){Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text("CURRENT MONTH",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Cyan,letterSpacing=1.3.sp);Text(String.format(Locale.US,"%.1f units",totalUnits),fontSize=31.sp,fontWeight=FontWeight.ExtraBold,color=Color.White);Text("Total from saved meter readings",fontSize=11.sp,color=Color(0xFFD4E2F0));HorizontalDivider(color=Color(0xFF345574));Text(if(latest!=null)"Latest: "+latest.meterId+" · "+latest.readingDate else "No meter readings recorded yet",fontSize=12.sp,color=Color.White)}}}
    item{Text("Reading history",fontSize=19.sp,fontWeight=FontWeight.Bold,color=Navy)}
    if(sorted.isEmpty())item{EmptyDashboardState("No meter readings yet","Add a start and end reading to calculate electricity usage.",Icons.Default.Bolt)}
@@ -666,7 +696,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  PageTab.CUSTOMERS->{
   val shown=customers.filter{(it.name+" "+it.phone+" "+it.address+" "+it.gstNumber).contains(customerSearch,true)}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CUSTOMER DIRECTORY",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Customers",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text(customers.size.toString()+" saved customer records",fontSize=12.sp,color=Muted)};Button(onClick={dialog="customer"},shape=RoundedCornerShape(14.dp)){Icon(Icons.Default.Add,null);Spacer(Modifier.width(4.dp));Text("Add")}}}
+   item{FactoryModuleHeader("Customer directory","Customers",customers.size.toString()+" saved customer records",Icons.Default.People,actionLabel="Add",onAction={dialog="customer"})}
    item{OutlinedTextField(customerSearch,{customerSearch=it},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(15.dp),leadingIcon={Icon(Icons.Default.Search,null)},placeholder={Text("Search name, phone, address or GST")})}
    if(shown.isEmpty())item{EmptyDashboardState("No customers found","Add a customer before posting a dispatch.",Icons.Default.People)}
    items(shown,key={it.id}){customer->
@@ -691,7 +721,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val totalAvailable=active.sumOf{((totalPacked[it.id]?:0)-(legacyDispatched[it.id]?:0)-(batchedDispatched[it.id]?:0)).coerceAtLeast(0)}
   val totalLooseAvailable=active.sumOf{((loosePacked[it.id]?:0)-(looseDispatched[it.id]?:0)).coerceAtLeast(0)}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Text("INVENTORY CONTROL",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Finished stock",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Complete packs and loose bottles ready for dispatch",fontSize=12.sp,color=Muted)}
+   item{FactoryModuleHeader("Inventory control","Finished stock","Complete packs and loose bottles",Icons.Default.Inventory2)}
    if(session?.isCloud==true){
     item{
      Surface(color=Color(0xFFEAF5FC),shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Color(0xFF9CCFEB))){
@@ -765,6 +795,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val availability=if(capacityMillis>0)((capacityMillis-stoppedMillis).coerceAtLeast(0L)*100.0/capacityMillis).coerceIn(0.0,100.0) else 0.0
 
   Column(Modifier.fillMaxSize()){
+   FactoryModuleHeader("Production infrastructure","Machinery","Lines, equipment and maintenance",Icons.Default.PrecisionManufacturing,modifier=Modifier.padding(horizontal=16.dp,vertical=12.dp))
    Surface(color=Color.White,tonalElevation=2.dp){
     TabRow(selectedTabIndex=machineSubTab,containerColor=Color.White,contentColor=Navy){
      Tab(selected=machineSubTab==0,onClick={machineSubTab=0},text={Text("Lines (${productionLines.size})",fontSize=11.sp,fontWeight=if(machineSubTab==0)FontWeight.Bold else FontWeight.Normal)})
@@ -1121,7 +1152,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  PageTab.QUALITY->{
   val inspected=qualityInspections.sumOf{it.inspectedBottles};val failed=qualityInspections.sumOf{it.failedBottles}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("QUALITY CONTROL",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp);Text("Inspections",fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Defects, inspection results and rejection trends",fontSize=12.sp,color=Muted)};Button(onClick={dialog="quality"},shape=RoundedCornerShape(13.dp)){Icon(Icons.Default.Add,null);Text(" Inspect")}}}
+   item{FactoryModuleHeader("Quality control","Inspections","Defects and rejection trends",Icons.Default.Verified,actionLabel="Inspect",onAction={dialog="quality"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Metric("Inspected",inspected.toString(),Modifier.weight(1f));Metric("Failed",failed.toString(),Modifier.weight(1f));Metric("Failure rate",String.format(Locale.US,"%.1f%%",if(inspected>0)failed*100.0/inspected else 0.0),Modifier.weight(1f))}};item{Text("Inspection sample failures are quality-control findings, not additional production rejects. Link each inspection to a production batch to investigate the same defects without double-counting factory rejection totals.",fontSize=11.sp,color=Muted)}
    item{Text("BATCH QUALITY ANALYSIS",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.2.sp);Text("Inspection results by production batch",fontSize=18.sp,fontWeight=FontWeight.Bold,color=Navy);Text("Quality sample failures are shown separately from production rejects; they are never added together.",fontSize=11.sp,color=Muted)}
    items(qualityInspections.filter{it.productionEntryId!=null}.groupBy{it.productionEntryId!!}.toList().sortedByDescending{(_,records)->records.maxOfOrNull{it.createdAt}?:0L},key={it.first}){(batchId,records)->
@@ -1134,7 +1165,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  PageTab.PLANNING->{
   val todayPlans=plans.filter{it.planDate==date};val target=todayPlans.sumOf{it.targetBottles};val actual=todayPlans.sumOf{plan->production.filter{it.productionDate==date&&it.productId==plan.productId}.sumOf{it.producedBottles}}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("DAILY OPERATIONS",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp);Text("Production planning",fontSize=26.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Targets by date, shift and machine",fontSize=12.sp,color=Muted)};Button(onClick={dialog="plan"},shape=RoundedCornerShape(13.dp)){Icon(Icons.Default.Add,null);Text(" Plan")}}}
+   item{FactoryModuleHeader("Daily operations","Production planning","Targets by date, shift and machine",Icons.Default.EventNote,actionLabel="Plan",onAction={dialog="plan"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Metric("Today's target",target.toString(),Modifier.weight(1f));Metric("Produced today",actual.toString(),Modifier.weight(1f));Metric("Gap",(target-actual).coerceAtLeast(0).toString(),Modifier.weight(1f))}}
    if(plans.isEmpty())item{EmptyDashboardState("No production plans","Set bottle targets for each shift and product.",Icons.Default.EventNote)}
    items(plans,key={it.id}){p->val done=production.filter{it.productionDate==p.planDate&&it.productId==p.productId}.sumOf{it.producedBottles};Surface(color=Color.White,shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(p.productNameSnapshot,fontWeight=FontWeight.Bold,color=Navy);Text(p.planDate+" · "+p.shift,fontSize=11.sp,color=Muted)};Text(p.status,fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue)};Row(verticalAlignment=Alignment.CenterVertically){Text("Target "+p.targetBottles,Modifier.weight(1f),fontSize=12.sp,color=Muted);Text("Actual "+done,fontSize=12.sp,fontWeight=FontWeight.Bold,color=Navy)};LinearProgressIndicator(progress={if(p.targetBottles>0)(done.toFloat()/p.targetBottles).coerceIn(0f,1f) else 0f},modifier=Modifier.fillMaxWidth().height(7.dp),color=Color(0xFF16804A),trackColor=Page);if(p.status=="PLANNED")TextButton(onClick={scope.launch{runCatching{dao.updateProductionPlanStatus(p.id,"IN_PROGRESS");message="Plan marked in progress"}.onFailure{message=it.message}}}){Text("Start plan")};if(p.status=="IN_PROGRESS")TextButton(onClick={scope.launch{runCatching{dao.updateProductionPlanStatus(p.id,"COMPLETED");message="Plan completed"}.onFailure{message=it.message}}}){Text("Mark completed")}}}}
@@ -1143,7 +1174,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  PageTab.MOVEMENTS->{
   val shown=inventoryMovements.filter{(it.productNameSnapshot+" "+it.movementType+" "+it.sourceType+" "+it.sourceId+" "+it.note+" "+it.actorId).contains(movementSearch,true)}
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Text("INVENTORY LEDGER",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp);Text("Stock movement history",fontSize=26.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Every recorded stock movement with source reference",fontSize=12.sp,color=Muted)}
+   item{FactoryModuleHeader("Inventory ledger","Stock movements","Every movement with source reference",Icons.Default.SwapVert)}
    item{OutlinedTextField(movementSearch,{movementSearch=it},modifier=Modifier.fillMaxWidth(),singleLine=true,shape=RoundedCornerShape(14.dp),leadingIcon={Icon(Icons.Default.Search,null)},placeholder={Text("Search product, movement or source")})}
    item{Text(shown.size.toString()+" movement(s)",fontSize=11.sp,color=Muted)}
    if(shown.isEmpty())item{EmptyDashboardState("No stock movements found","Movements appear when production, packing, dispatch or reversals post inventory changes.",Icons.Default.SwapVert)}
@@ -1152,7 +1183,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  }
  PageTab.ORDERS->{
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CUSTOMER FULFILMENT",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp);Text("Sales orders",fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Order quantities linked to dispatch fulfilment",fontSize=12.sp,color=Muted)};Button(onClick={dialog="order"},shape=RoundedCornerShape(13.dp)){Icon(Icons.Default.Add,null);Text(" Order")}}}
+   item{FactoryModuleHeader("Customer fulfilment","Sales orders","Order quantities and dispatch fulfilment",Icons.Default.ReceiptLong,actionLabel="Order",onAction={dialog="order"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Metric("Orders",orders.size.toString(),Modifier.weight(1f));Metric("Open",orders.count{it.status=="OPEN"||it.status=="PARTIAL"}.toString(),Modifier.weight(1f));Metric("Fulfilled",orders.count{it.status=="FULFILLED"}.toString(),Modifier.weight(1f))}}
    if(orders.isEmpty())item{EmptyDashboardState("No sales orders","Create a customer order with product and pack quantities.",Icons.Default.ReceiptLong)}
    items(orders,key={it.id}){o->val lines=orderLines.filter{it.orderId==o.id};val ordered=lines.sumOf{it.packsOrdered};val fulfilled=lines.sumOf{it.packsDispatched};Surface(color=Color.White,shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(o.orderNumber,fontWeight=FontWeight.ExtraBold,color=Navy);Text(o.customerNameSnapshot,fontSize=12.sp,color=Muted);Text("Due "+o.dueDate,fontSize=11.sp,color=Muted)};Text(o.status,fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue)};Row(verticalAlignment=Alignment.CenterVertically){Text("Fulfilled $fulfilled / $ordered packs",Modifier.weight(1f),fontSize=12.sp,color=Navy);TextButton(onClick={selectedOrderId=o.id;dialog="dispatch"}){Icon(Icons.Default.LocalShipping,null);Text(" Create dispatch")}};if(lines.isNotEmpty())LinearProgressIndicator(progress={if(ordered>0)fulfilled.toFloat()/ordered else 0f},modifier=Modifier.fillMaxWidth().height(7.dp),color=Color(0xFF16804A),trackColor=Page)}}}
@@ -1160,7 +1191,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  }
  PageTab.SYNC->{
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("CONNECTIVITY",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.3.sp);Text("Offline sync",fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Queue state, retries and organisation conflicts",fontSize=12.sp,color=Muted)};Button(onClick={SyncScheduler.runNow(context);message="Sync worker queued"},shape=RoundedCornerShape(12.dp)){Icon(Icons.Default.Sync,null);Text(" Retry")}}}
+   item{FactoryModuleHeader("Connectivity","Offline sync","Queue, retries and organisation conflicts",Icons.Default.Sync,actionLabel="Retry",actionIcon=Icons.Default.Sync,onAction={SyncScheduler.runNow(context);message="Sync worker queued"})}
    item{Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){Metric("Pending",syncEvents.count{it.status=="PENDING"}.toString(),Modifier.weight(1f));Metric("Synced",syncEvents.count{it.status=="SYNCED"}.toString(),Modifier.weight(1f));Metric("Review",syncEvents.count{it.status=="NEEDS_REVIEW"}.toString(),Modifier.weight(1f))}}
    item{Text("Events marked NEEDS_REVIEW are intentionally not retried automatically. They need an administrator to verify the organisation assignment or resolve an idempotency conflict.",fontSize=11.sp,color=Color(0xFF9B5B00))}
    if(syncEvents.isEmpty())item{EmptyDashboardState("No sync events","New offline-capable operations will appear here.",Icons.Default.Sync)}
@@ -1176,24 +1207,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
 
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
    item{
-    Row(verticalAlignment=Alignment.CenterVertically){
-     Column(Modifier.weight(1f)){
-      Text("STAFF & SECURITY",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp)
-      Text("Team & access",fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=Navy)
-      Text("Manage staff credentials, permissions and active status",fontSize=12.sp,color=Muted)
-     }
-     if(canManageStaff){
-      Button(
-       onClick={editingStaff=null;dialog="staff"},
-       shape=RoundedCornerShape(13.dp),
-       colors=ButtonDefaults.buttonColors(containerColor=Blue)
-      ){
-       Icon(Icons.Default.PersonAdd,null,modifier=Modifier.size(18.dp))
-       Spacer(Modifier.width(6.dp))
-       Text("Create Staff",fontSize=13.sp,fontWeight=FontWeight.Bold)
-      }
-     }
-    }
+    FactoryModuleHeader("Staff & security","Team & access","Credentials, permissions and active status",Icons.Default.People,actionLabel=if(canManageStaff)"Create" else null,actionIcon=Icons.Default.PersonAdd,onAction={editingStaff=null;dialog="staff"})
    }
 
    item{
@@ -1403,7 +1417,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  }
  PageTab.AUDIT->{
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-   item{Text("GOVERNANCE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.4.sp);Text("Audit history",fontSize=27.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Recorded changes, reversals and operational actions",fontSize=12.sp,color=Muted)}
+   item{FactoryModuleHeader("Governance","Audit history","Changes, reversals and operational actions",Icons.Default.History)}
    item{Metric("Audit events",auditEvents.size.toString(),Modifier.fillMaxWidth())}
    if(auditEvents.isEmpty())item{EmptyDashboardState("No audit events yet","Events will appear as users perform tracked operations.",Icons.Default.History)}
    items(auditEvents,key={it.id}){a->Surface(color=Color.White,shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){Column(Modifier.fillMaxWidth().padding(13.dp),verticalArrangement=Arrangement.spacedBy(5.dp)){Text(a.eventType,fontWeight=FontWeight.Bold,color=Navy);Text(a.entityType+" #"+a.entityId+" · "+a.reason,fontSize=11.sp,color=Muted);Text("Actor: "+a.actorId+" · "+SimpleDateFormat("dd MMM yyyy, HH:mm",Locale.US).format(Date(a.createdAt)),fontSize=10.sp,color=Blue);if(a.beforeJson.isNotBlank()||a.afterJson.isNotBlank())Text("Before: "+a.beforeJson+"  →  After: "+a.afterJson,fontSize=10.sp,color=Muted)}}}
@@ -1414,7 +1428,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
   val daily=production.filter{it.productionDate in reportFrom..reportTo}.groupBy{it.productionDate}.toSortedMap().mapValues{(_,rows)->rows.sumOf{it.producedBottles}}
   val maxDay=(daily.values.maxOrNull()?:0).coerceAtLeast(1)
   LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
-   item{Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("FACTORY INTELLIGENCE",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.5.sp);Text("Reports",fontSize=28.sp,fontWeight=FontWeight.ExtraBold,color=Navy);Text("Performance from saved factory records",fontSize=12.sp,color=Muted)};IconButton(onClick={exportLauncher.launch("tck-factoryflow-report-"+date+".csv")}){Icon(Icons.Default.FileDownload,null,tint=Blue)}}}
+   item{FactoryModuleHeader("Factory intelligence","Reports","Performance from saved factory records",Icons.Default.BarChart,actionLabel="Export",actionIcon=Icons.Default.FileDownload,onAction={exportLauncher.launch("tck-factoryflow-report-"+date+".csv")})}
    item{Surface(color=Color.White,shape=RoundedCornerShape(18.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){Text("REPORT PERIOD",fontSize=10.sp,fontWeight=FontWeight.Bold,color=Blue,letterSpacing=1.1.sp);OutlinedTextField(reportFrom,{reportFrom=it},label={Text("From date · yyyy-MM-dd")},singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(13.dp));OutlinedTextField(reportTo,{reportTo=it},label={Text("To date · yyyy-MM-dd")},singleLine=true,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(13.dp));Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){TextButton(onClick={reportFrom=date;reportTo=date}){Text("Today")};TextButton(onClick={reportFrom=java.time.LocalDate.parse(date).withDayOfMonth(1).toString();reportTo=date}){Text("This month")};TextButton(onClick={reportTo=date;reportFrom=java.time.LocalDate.parse(date).minusDays(6).toString()}){Text("7 days")}};Button(onClick={exportLauncher.launch("tck-factoryflow-"+reportFrom+"-to-"+reportTo+".csv")},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(12.dp)){Icon(Icons.Default.FileDownload,null);Spacer(Modifier.width(6.dp));Text("Export selected period")}}}}
    if(totals==null)item{Surface(color=Color(0xFFFFF4DF),shape=RoundedCornerShape(14.dp)){Text("Enter valid dates using yyyy-MM-dd. The end date must be on or after the start date.",Modifier.padding(14.dp),color=Color(0xFF9B5B00),fontSize=12.sp)}} else {
     item{Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){Metric("Produced",totals.produced.toString(),Modifier.weight(1f));Metric("Good bottles",totals.good.toString(),Modifier.weight(1f))}}
@@ -1554,8 +1568,7 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  if(dialog=="fulfilOrder"&&selectedOrderId!=null){val order=orders.firstOrNull{it.id==selectedOrderId};val lines=orderLines.filter{it.orderId==selectedOrderId};if(order!=null)FulfilOrderForm(order,lines,{dialog="";selectedOrderId=null}){line,qty->scope.launch{runCatching{require(roleAllows(session,FactoryAction.POST_DISPATCH)){"Your role cannot update order fulfilment"};require(dao.setOrderLineFulfilled(line.id,qty)==1){"Fulfilment quantity is invalid"};val all=lines.map{if(it.id==line.id)it.copy(packsDispatched=qty) else it};val status=when{all.all{it.packsDispatched>=it.packsOrdered}->"FULFILLED";all.any{it.packsDispatched>0}->"PARTIAL";else->"OPEN"};dao.updateSalesOrderStatus(order.id,status);dao.enqueueSyncEvent(SyncOutboxEntity(eventKey="order-fulfilment:"+order.id+":"+line.id+":"+qty,organisationId=session?.organisationId?:"local-org",eventType="ORDER_FULFILMENT_UPDATED",payloadJson=JSONObject().put("orderId",order.id).put("lineId",line.id).put("packsFulfilled",qty).put("status",status).toString()));dao.insertAudit(AuditEventEntity(eventType="ORDER_FULFILMENT_UPDATED",entityType="sales_order",entityId=order.id.toString(),afterJson="fulfilment updated",reason="Order fulfilment progress updated; dispatch posting remains a separate operation",actorId=session?.uid?:"local"));message="Order fulfilment updated"}.onFailure{message=it.message}};dialog="";selectedOrderId=null}}
  if(dialog=="login"||dialog=="role_switcher")RoleSwitcherDialog(currentRole=session?.role?:"",onSelectRole={newRole->
   if(session?.isCloud==true){message="Cloud accounts cannot switch into a local role. Sign out and use the intended staff account."}
-  else if(session?.role !in setOf("owner","admin")){message="Only a local owner/admin can switch local test roles."}
-  else {val newSession=FactoryAuthRepository(context).setLocalRole(newRole);session=newSession;message="Local test role: ${newRole.uppercase()}";dialog=""}
+  else {message="Role switching without re-authentication is disabled. Sign out and sign in with the intended staff account."}
  },onDismiss={dialog=""},firebaseConfigured=FirebaseApp.getApps(context).isNotEmpty(),onFirebaseSignIn={email,password->if(FirebaseApp.getApps(context).isEmpty()){message="Cloud server not reachable. Check your connection."}else scope.launch{runCatching{FactoryAuthRepository(context).signIn(email,password)}.onSuccess{session=it;message="Signed in as "+it.role+" · "+it.organisationId;dialog=""}.onFailure{message=it.message?: "Sign-in failed."}}},onSyncNow={SyncScheduler.runNow(context);message="Cloud sync triggered"},onSignOut={FactoryAuthRepository(context).signOut();session=null;dialog="";message="Signed out"})
  if(dialog=="product")ProductForm(editingProduct,{dialog="";editingProduct=null}){n,s,c,p,icon,img->val existing=editingProduct;scope.launch{runCatching{require(roleAllows(session,FactoryAction.MANAGE_PRODUCTS)){"Your role cannot manage products"};val localId=if(existing==null)dao.insertProduct(ProductEntity(name=n,sizeLabel=s,colour=c,bottlesPerPack=p,iconName=icon,imageUri=img)) else {dao.updateProductWithHistory(existing.id,n,s,c,p,existing.active,session?.uid?:"local","Product configuration edited",session?.organisationId?:"local-org",iconName=icon,imageUri=img);existing.id};val saved=dao.productById(localId)?:error("Product was saved but could not be reloaded");if(session?.isCloud==true){runCatching{CloudInventoryRepository(context).upsertProduct(session!!,saved)}.getOrElse{error("Product saved locally, but cloud catalog sync failed: "+(it.message?:"unknown error"))}};SyncScheduler.runNow(context);message=if(p>0)"${n.trim()} saved · $p bottles per pack"+if(session?.isCloud==true)" · cloud catalog synced" else "" else "${n.trim()} saved"+if(session?.isCloud==true)" · cloud catalog synced" else ""}.onFailure{message=it.message}};dialog="";editingProduct=null}
  if(dialog=="production")ProductionForm(active,productionLines,machines,{dialog=""}){p,d,total,good,rejected,lineId,lineName,machineId,machineName,remarks->scope.launch{runCatching{require(roleAllows(session,FactoryAction.CREATE_PRODUCTION)){"Your role cannot post production"};ProductionQuantities(total,good,rejected).validate();require(p!=null){"Choose a product"};val entry=ProductionEntryEntity(productId=p.id,productNameSnapshot=p.name,productionDate=d,producedBottles=total,goodBottles=good,rejectedBottles=rejected,machineName=machineName.ifBlank{"Machine 1"},remarks=remarks,lineId=lineId,lineNameSnapshot=lineName,machineId=machineId);val cloudRepo=if(session?.isCloud==true)CloudInventoryRepository(context) else null;val cloudKey=if(session?.isCloud==true)cloudRepo!!.postProduction(session!!,p,entry) else "";val id=if(session?.isCloud==true)dao.recordCloudProduction(entry.copy(cloudOperationKey=cloudKey),session!!.uid) else dao.postProduction(entry,session?.organisationId?:"local-org",session?.uid?:"local");if(session?.isCloud==true)cloudRepo!!.acknowledgeProduction(entry,p,session!!);SyncScheduler.runNow(context);message="Production run #$id saved · $total bottles"+if(session?.isCloud==true)" · server confirmed" else " · local only"}.onFailure{message=it.message}};dialog=""}
@@ -1970,13 +1983,39 @@ private enum class PageTab{HOME,PRODUCTS,PRODUCTION,PACKING,STOCK,DISPATCH,ELECT
  }
 }
 
-@Composable private fun Metric(title:String,value:String,modifier:Modifier=Modifier){Surface(modifier,color=Color.White,shape=RoundedCornerShape(16.dp),shadowElevation=1.dp){Column(Modifier.padding(15.dp)){Text(title,color=Blue,fontSize=12.sp);Text(value,color=Navy,fontWeight=FontWeight.Bold,fontSize=23.sp)}}}
-@Composable private fun Action(title:String,icon:androidx.compose.ui.graphics.vector.ImageVector,click:()->Unit,modifier:Modifier=Modifier){Surface(onClick=click,modifier=modifier,color=Color.White,shape=RoundedCornerShape(14.dp),shadowElevation=1.dp){Column(Modifier.fillMaxWidth().padding(13.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(icon,null,tint=Blue);Text(title,fontSize=11.sp,color=Navy)}}}
-@Composable private fun Record(title:String,detail:String,sub:String){Surface(color=Color.White,shape=RoundedCornerShape(12.dp)){Row(Modifier.fillMaxWidth().padding(13.dp),verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.WaterDrop,null,tint=Cyan);Column(Modifier.weight(1f).padding(start=10.dp)){Text(title,fontWeight=FontWeight.Bold,color=Navy);Text(detail,fontSize=12.sp,color=Blue);Text(sub,fontSize=10.sp,color=Color.Gray)}}}}
+@Composable private fun Metric(title:String,value:String,modifier:Modifier=Modifier){
+ Surface(modifier.heightIn(min=104.dp),color=Color.White,shape=RoundedCornerShape(16.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){
+  Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+   Text(title.uppercase(),color=Muted,fontSize=10.sp,fontWeight=FontWeight.SemiBold,letterSpacing=0.7.sp)
+   Text(value,color=Navy,fontWeight=FontWeight.ExtraBold,fontSize=26.sp,maxLines=1)
+  }
+ }
+}
+@Composable private fun Action(title:String,icon:androidx.compose.ui.graphics.vector.ImageVector,click:()->Unit,modifier:Modifier=Modifier){
+ Surface(onClick=click,modifier=modifier.heightIn(min=74.dp),color=Color.White,shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){
+  Row(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){
+   Surface(color=FactoryFlowColors.SoftBlue,shape=RoundedCornerShape(10.dp)){Icon(icon,null,tint=Blue,modifier=Modifier.padding(9.dp).size(19.dp))}
+   Text(title,Modifier.weight(1f),fontSize=12.sp,fontWeight=FontWeight.SemiBold,color=Navy,maxLines=2)
+   Icon(Icons.Default.ChevronRight,null,tint=Muted,modifier=Modifier.size(16.dp))
+  }
+ }
+}
+@Composable private fun Record(title:String,detail:String,sub:String){
+ Surface(color=Color.White,shape=RoundedCornerShape(14.dp),border=androidx.compose.foundation.BorderStroke(1.dp,Border)){
+  Row(Modifier.fillMaxWidth().heightIn(min=72.dp).padding(horizontal=14.dp,vertical=11.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+   Surface(color=FactoryFlowColors.SoftBlue,shape=RoundedCornerShape(10.dp)){Icon(Icons.Default.ReceiptLong,null,tint=Blue,modifier=Modifier.padding(9.dp).size(19.dp))}
+   Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+    Text(title,fontWeight=FontWeight.Bold,color=Navy,fontSize=14.sp,maxLines=2)
+    Text(detail,fontSize=12.sp,color=Blue,maxLines=2)
+    Text(sub,fontSize=10.sp,color=Muted,maxLines=2)
+   }
+  }
+ }
+}
 @Composable private fun ListScreen(title:String,rows:List<Triple<String,String,String>>,add:()->Unit){Column(Modifier.fillMaxSize().padding(16.dp)){Row(verticalAlignment=Alignment.CenterVertically){Text(title,Modifier.weight(1f),fontSize=21.sp,fontWeight=FontWeight.Bold,color=Navy);Button(onClick=add){Text("+ Add")}};Spacer(Modifier.height(10.dp));LazyColumn(verticalArrangement=Arrangement.spacedBy(8.dp)){items(rows){Record(it.first,it.second,it.third)}}}}
 @Composable private fun Field(label:String,value:String,onChange:(String)->Unit){Field(label,value,onChange,false)}
-@Composable private fun Field(label:String,value:String,onChange:(String)->Unit,decimal:Boolean){OutlinedTextField(value,onChange,label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=if(decimal)KeyboardType.Decimal else KeyboardType.Number),modifier=Modifier.fillMaxWidth())}
-@Composable private fun DateField(value:String,onChange:(String)->Unit){OutlinedTextField(value,onChange,label={Text("Date (yyyy-MM-dd)")},singleLine=true,modifier=Modifier.fillMaxWidth())}
+@Composable private fun Field(label:String,value:String,onChange:(String)->Unit,decimal:Boolean){OutlinedTextField(value,onChange,label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=if(decimal)KeyboardType.Decimal else KeyboardType.Number),shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth())}
+@Composable private fun DateField(value:String,onChange:(String)->Unit){OutlinedTextField(value,onChange,label={Text("Date (yyyy-MM-dd)")},singleLine=true,shape=RoundedCornerShape(12.dp),modifier=Modifier.fillMaxWidth())}
 @Composable private fun ProductPicker(products:List<ProductEntity>,selected:ProductEntity?,onSelect:(ProductEntity?)->Unit){
  var expanded by remember{mutableStateOf(false)}
  Box{
@@ -2762,6 +2801,7 @@ private fun MenuNavigationRow(
  onClick: () -> Unit
 ) {
  Surface(
+  modifier = Modifier.testTag("menu-" + title.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]+"), "-").trim('-')),
   onClick = onClick,
   color = if (isSelected) Color(0xFFEAF5FC) else Color.White
  ) {
@@ -2853,7 +2893,7 @@ private fun FullSlideMenuScreen(
     }
 
     LazyColumn(
-     modifier = Modifier.weight(1f).fillMaxWidth(),
+     modifier = Modifier.weight(1f).fillMaxWidth().testTag("full-menu-list"),
      contentPadding = PaddingValues(16.dp),
      verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -2920,6 +2960,10 @@ private fun FullSlideMenuScreen(
         MenuNavigationRow("Security Audit Trail", "Log of admin actions, reversals and updates", Icons.Default.Security, Color(0xFF4338CA), currentTab == PageTab.AUDIT) { onClose(); onSelectTab(PageTab.AUDIT) }
         HorizontalDivider(color = Border)
         MenuNavigationRow("Cloud Sync Outbox", "Cloud sync queue & pending server uploads", Icons.Default.Sync, Color(0xFF0284C7), currentTab == PageTab.SYNC) { onClose(); onSelectTab(PageTab.SYNC) }
+        if (session?.role.equals("owner", ignoreCase = true) || session?.role.equals("admin", ignoreCase = true)) {
+         HorizontalDivider(color = Border)
+         MenuNavigationRow("Team & Staff Access", "Manage factory roles, staff and access", Icons.Default.People, Color(0xFF2563EB), currentTab == PageTab.STAFF) { onClose(); onSelectTab(PageTab.STAFF) }
+        }
        }
       }
      }
@@ -2934,7 +2978,7 @@ private fun FullSlideMenuScreen(
          Icon(Icons.Default.CloudQueue, null, tint = Color(0xFF62C9FF), modifier = Modifier.size(22.dp))
          Column {
           Text("CLOUD & BACKUP TOOLS", fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 12.sp)
-          Text(if (firebaseConfigured) "Server Connected" else "Offline Mode · Local Storage", fontSize = 10.sp, color = Color(0xFFB9CBE0))
+          Text(if (firebaseConfigured) "Firebase configured · sync unverified" else "Offline Mode · Local Storage", fontSize = 10.sp, color = Color(0xFFB9CBE0))
          }
         }
         HorizontalDivider(color = Color(0xFF26456E))
@@ -3037,13 +3081,13 @@ private fun RoleSwitcherDialog(
   title = {
    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
     Text("Staff & Role Management", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = Navy)
-    Text("Select active staff role or sign in with cloud credentials.", fontSize = 12.sp, color = Muted)
+    Text("Roles are assigned to accounts. Sign out to change users.", fontSize = 12.sp, color = Muted)
    }
   },
   text = {
    Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
     TabRow(selectedTabIndex = selectedTab, containerColor = Color.Transparent, contentColor = Blue) {
-     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Switch Role", fontWeight = FontWeight.Bold) })
+     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Role access", fontWeight = FontWeight.Bold) })
      Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Cloud Account", fontWeight = FontWeight.Bold) })
     }
 
@@ -3052,7 +3096,6 @@ private fun RoleSwitcherDialog(
      roles.forEach { role ->
       val isSelected = currentRole.equals(role.id, ignoreCase = true) || (role.id == "admin" && (currentRole.equals("owner", ignoreCase = true) || currentRole.isBlank()))
       Surface(
-       onClick = { onSelectRole(role.id) },
        shape = RoundedCornerShape(14.dp),
        color = if (isSelected) role.color.copy(alpha = 0.12f) else Color.White,
        border = androidx.compose.foundation.BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) role.color else Border)
@@ -3088,8 +3131,8 @@ private fun RoleSwitcherDialog(
       Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
        Icon(if (firebaseConfigured) Icons.Default.CloudDone else Icons.Default.CloudOff, null, tint = if (firebaseConfigured) Color(0xFF16804A) else Color(0xFF9B5B00))
        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(if (firebaseConfigured) "Server Connected" else "Offline-First Mode", fontWeight = FontWeight.Bold, color = Navy, fontSize = 13.sp)
-        Text(if (firebaseConfigured) "Staff credentials are verified securely through the cloud server. Roles and permissions are retrieved automatically." else "App is operating in local offline-first mode. All role permissions are active and enforced locally. Records synchronize immediately when server is online.", fontSize = 11.sp, color = Muted)
+        Text(if (firebaseConfigured) "Firebase configured" else "Local-only mode", fontWeight = FontWeight.Bold, color = Navy, fontSize = 13.sp)
+        Text(if (firebaseConfigured) "Cloud sign-in is available. Sync status requires a confirmed server response." else "Offline login requires a previously provisioned staff account and its password. Local records are not cloud-confirmed.", fontSize = 11.sp, color = Muted)
        }
       }
      }

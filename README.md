@@ -37,6 +37,17 @@ Firebase is optional for local development. To enable cloud sign-in/sync:
 5. Deploy and emulator-test `firestore.rules`.
 6. Implement and deploy the trusted backend endpoint for shared inventory posting before using multi-device stock as authoritative.
 
+**Offline login security:** A local email/role record alone no longer grants access. Offline
+password verification requires a per-device, salt-and-hash verifier created when an
+administrator provisions that staff account with a password of at least 10 characters.
+Legacy local staff records without verifiers are intentionally denied until re-provisioned.
+The previous role-switch testing shortcut is disabled. Cloud accounts must have an
+explicit `organisationId` custom claim and active factory-scoped membership.
+This is not a complete recovery, lockout or enterprise device-management policy.
+
+Android platform auto-backup is disabled for factory data; use the explicit authenticated
+snapshot export/restore workflow and test recovery before operational use.
+
 ## Important integrity boundary
 
 Room transactions are atomic on one device. They do not prevent overselling across different devices. The current outbox worker retries idempotent event writes, but this is not a substitute for a server-side inventory transaction. Firestore rules deliberately deny direct client writes to stock/master records. Do not deploy as a shared authoritative factory ledger until the trusted backend, organisation membership checks, role authorization, migration tests and concurrency tests are complete.

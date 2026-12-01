@@ -69,9 +69,21 @@ jobs:
         run: npx --yes firebase-tools emulators:exec --project factoryflow-rules-test --only firestore "npm --prefix functions test"
 
   android-instrumentation:
-    runs-on: ubuntu-latest
+    # Pin a known Ubuntu image until the emulator/virtualization toolchain on
+    # ubuntu-latest is stable. The APK build remains on the current runner.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Enable KVM for Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+          else
+            echo 'KVM is unavailable on this runner; use the slower software-emulation fallback.'
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -86,30 +98,23 @@ jobs:
           gradle-version: '8.11.1'
       - name: Run Room database instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          # Emulator 37 refuses -accel off without an explicit TCG fallback.
+          # This only matters when the hosted runner exposes no usable KVM.
+          ANDROID_I_WANT_MY_TCG: 'yes'
         with:
-          api-level: 35
+          api-level: 33
+          # Standard image retains hardware rendering for real UX screenshots;
+          # ATD images disable it and yield black screenshots despite green tests.
+          target: google_apis
           arch: x86_64
           profile: pixel_2
           disable-animations: true
+          emulator-boot-timeout: 900
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot -wipe-data -no-metrics
-          script: |
-            set +e
-            adb wait-for-device
-            adb shell getprop sys.boot_completed
-            adb logcat -c
-            gradle connectedDebugAndroidTest
-            test_exit=$?
-            if [ "$test_exit" -ne 0 ]; then
-              echo "===== ANDROID LOGCAT: FATAL / CRASH / ROOM ====="
-              adb logcat -d -v threadtime | tail -n 1200 || true
-              echo "===== DEVICE AND PACKAGE STATE ====="
-              adb shell getprop ro.build.version.release || true
-              adb shell pm list instrumentation || true
-              adb shell dumpsys activity processes || true
-              echo "===== TEST REPORT FILES ====="
-              find app/build/reports/androidTests app/build/outputs/androidTest-results -type f 2>/dev/null | sort || true
-            fi
-            exit "$test_exit"
+          # This action invokes each script line as a separate sh -c command.
+          # Keep conditional failure diagnostics in one Bash process.
+          script: bash .github/scripts/run-android-instrumentation.sh
       - name: Upload instrumentation reports and crash logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -118,4 +123,6 @@ jobs:
           path: |
             app/build/reports/androidTests/connected/debug/**
             app/build/outputs/androidTest-results/connected/**
+            app/build/qa-screenshots/**
+            app/build/qa-diagnostics/**
           if-no-files-found: warn
